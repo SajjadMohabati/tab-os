@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { Folder, LayoutGrid } from "lucide-react";
+import { Folder, Globe, LayoutGrid, X } from "lucide-react";
 import {
   motion,
   useMotionValue,
@@ -7,7 +7,12 @@ import {
   useTransform,
   type MotionValue,
 } from "motion/react";
-import type { BookmarkNode, DockConfig, NativeAppId } from "../types";
+import type {
+  BookmarkNode,
+  DesktopWindowInstance,
+  DockConfig,
+  NativeAppId,
+} from "../types";
 import { openBookmarkUrl } from "../lib/chromeBridge";
 import { getLocale } from "../lib/i18n";
 import {
@@ -24,6 +29,7 @@ interface DesktopDockProps {
   lang: "fa" | "en";
   dockConfig: DockConfig;
   pinnedBookmarks: BookmarkNode[];
+  openWindows: DesktopWindowInstance[];
   isOverviewOpen: boolean;
   activeNativeApps: Set<NativeAppId>;
   onToggleOverview: () => void;
@@ -32,6 +38,8 @@ interface DesktopDockProps {
   onPinToDock: (nodeId: string, beforeTargetId?: string) => void;
   onUnpinFromDock: (nodeId: string) => void;
   onOpenNativeApp: (appId: NativeAppId) => void;
+  onFocusWindow: (winId: string) => void;
+  onCloseWindow: (winId: string) => void;
 }
 
 const WAVE_DISTANCE = 148;
@@ -242,6 +250,7 @@ export function DesktopDock({
   lang,
   dockConfig,
   pinnedBookmarks,
+  openWindows,
   isOverviewOpen,
   activeNativeApps,
   onToggleOverview,
@@ -250,6 +259,8 @@ export function DesktopDock({
   onPinToDock,
   onUnpinFromDock,
   onOpenNativeApp,
+  onFocusWindow,
+  onCloseWindow,
 }: DesktopDockProps) {
   const t = getLocale(lang);
   const mouseX = useMotionValue(Infinity);
@@ -470,6 +481,72 @@ export function DesktopDock({
                 </DockTile>
               );
             })}
+          </>
+        )}
+
+        {/* Open / Minimized Desktop Windows Tray (macOS Dock Right Section) */}
+        {openWindows.filter(
+          (w) =>
+            w.kind === "web" ||
+            (w.nativeAppId && !systemApps.includes(w.nativeAppId))
+        ).length > 0 && (
+          <>
+            <div className="mb-3.5 h-7 w-px shrink-0 bg-white/16" />
+            {openWindows
+              .filter(
+                (w) =>
+                  w.kind === "web" ||
+                  (w.nativeAppId && !systemApps.includes(w.nativeAppId))
+              )
+              .map((win) => (
+                <div key={win.id} className="group/win relative">
+                  <DockTile
+                    mouseX={mouseX}
+                    baseSize={baseSize}
+                    maxSize={maxSize}
+                    showLabel={showLabels}
+                    label={win.title}
+                    active={!win.minimized}
+                    onClick={() => onFocusWindow(win.id)}
+                  >
+                    {win.kind === "native" && win.nativeAppId ? (
+                      <NativeAppIcon
+                        appId={win.nativeAppId}
+                        className="rounded-none"
+                      />
+                    ) : win.iconDataUrl ? (
+                      <div className="flex h-full w-full items-center justify-center bg-white/95 p-[14%]">
+                        <img
+                          src={win.iconDataUrl}
+                          alt={win.title}
+                          className="h-full w-full object-contain"
+                        />
+                      </div>
+                    ) : (
+                      <div
+                        style={{
+                          background:
+                            "linear-gradient(180deg, #334155 0%, #0f172a 100%)",
+                        }}
+                        className="flex h-full w-full items-center justify-center"
+                      >
+                        <Globe className="h-[52%] w-[52%] text-sky-400" />
+                      </div>
+                    )}
+                  </DockTile>
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      onCloseWindow(win.id);
+                    }}
+                    aria-label="Close window"
+                    className="absolute -end-1 -top-1 z-30 flex h-4 w-4 items-center justify-center rounded-full bg-rose-500 text-white opacity-0 shadow transition-opacity group-hover/win:opacity-100 cursor-pointer"
+                  >
+                    <X className="h-2.5 w-2.5 stroke-[3]" />
+                  </button>
+                </div>
+              ))}
           </>
         )}
       </div>

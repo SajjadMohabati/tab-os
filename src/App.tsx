@@ -28,6 +28,7 @@ import type {
   BackgroundItem,
   BookmarkNode,
   DesktopWidgetType,
+  DesktopWindowInstance,
   NativeAppId,
   NodeMetaOverlay,
   WorkspaceColor,
@@ -58,7 +59,7 @@ import {
   subscribeChromeBookmarks,
   updateChromeBookmarkNode,
 } from "./lib/chromeBridge";
-import { buildSystemFolderNodes } from "./lib/systemFolders";
+import { buildSystemFolderNodes, getNativeAppDef } from "./lib/systemFolders";
 import {
   closeWorkspaceGroup,
   closeWorkspaceTab,
@@ -89,8 +90,12 @@ import { BookmarkWorkspace } from "./components/BookmarkWorkspace";
 import { ClockWidget } from "./components/ClockWidget";
 import { DesktopDock } from "./components/DesktopDock";
 import { DesktopTopBar } from "./components/DesktopTopBar";
+import { DesktopWindow } from "./components/DesktopWindow";
 import { DraggableWidget } from "./components/DraggableWidget";
 import { FolderTreeSidebar } from "./components/FolderTreeSidebar";
+import { CalculatorApp } from "./components/apps/CalculatorApp";
+import { NotesApp } from "./components/apps/NotesApp";
+import { StickyNotesApp } from "./components/apps/StickyNotesApp";
 import { LiquidFilterSvg } from "./components/LiquidFilterSvg";
 import { LiveDevWallpaper } from "./components/LiveDevWallpaper";
 import { OmniSearchBar } from "./components/OmniSearchBar";
@@ -192,6 +197,15 @@ export function App() {
   const [refreshingIds, setRefreshingIds] = useState<Record<string, boolean>>(
     {}
   );
+
+  // Multi-Window Floating Desktop OS State (Native TabOS Tools + Embedded Web Apps!)
+  const [desktopWindows, setDesktopWindows] = useState<DesktopWindowInstance[]>(
+    []
+  );
+  const [webReloadKeys, setWebReloadKeys] = useState<Record<string, number>>(
+    {}
+  );
+  const topWindowZRef = useRef<number>(35);
 
   // Per-Tab Chrome Tab Group Workspace State (NEVER leaks to fresh Cmd+T tabs!)
   const [tabOsMode, setTabOsMode] = useState<"single" | "workspace">("single");
@@ -489,22 +503,77 @@ export function App() {
     }
   }, [hydrated, nodes, triggerHdIconBatch]);
 
-  // Open any Native TabOS Tool (Calculator, Notes, Sticky Notes, DevTools, Calendar, etc.)
-  const handleOpenNativeApp = useCallback((appId: NativeAppId) => {
-    setDrawerOpen(false);
-    if (appId === "devtools") {
-      setDevInitialTool(undefined);
-      setDevToolsOpen(true);
-    } else if (appId === "calendar") {
-      setCalendarOpen(true);
-    } else if (appId === "history") {
-      setActivityDrawerOpen(true);
-    } else if (appId === "folder-tree") {
-      setTreeDrawerOpen(true);
-    } else if (appId === "focus") {
-      setFocusOpen(true);
-    }
+  // Multi-Window Desktop OS Helpers
+  const focusDesktopWindow = useCallback((winId: string) => {
+    topWindowZRef.current += 1;
+    const nextZ = topWindowZRef.current;
+    setDesktopWindows((prev) =>
+      prev.map((w) =>
+        w.id === winId ? { ...w, minimized: false, zIndex: nextZ } : w
+      )
+    );
   }, []);
+
+  const closeDesktopWindow = useCallback((winId: string) => {
+    setDesktopWindows((prev) => prev.filter((w) => w.id !== winId));
+  }, []);
+
+  // Open any Native TabOS Tool as a floating, draggable, resizable Desktop Window!
+  const handleOpenNativeApp = useCallback(
+    (appId: NativeAppId) => {
+      setDrawerOpen(false);
+      if (appId === "devtools") {
+        setDevInitialTool(undefined);
+        setDevToolsOpen((v) => !v);
+        return;
+      }
+      if (appId === "focus") {
+        setFocusOpen((v) => !v);
+        return;
+      }
+
+      // If window for this native app is already open, restore & focus it!
+      const existing = desktopWindows.find(
+        (w) => w.kind === "native" && w.nativeAppId === appId
+      );
+      if (existing) {
+        focusDesktopWindow(existing.id);
+        return;
+      }
+
+      const def = getNativeAppDef(appId);
+      topWindowZRef.current += 1;
+      const nextZ = topWindowZRef.current;
+      const offset = (desktopWindows.length % 5) * 26;
+      const dims: Record<string, { w: number; h: number }> = {
+        calculator: { w: 320, h: 460 },
+        notes: { w: 560, h: 420 },
+        "sticky-notes": { w: 480, h: 420 },
+        calendar: { w: 380, h: 480 },
+        history: { w: 460, h: 520 },
+        "folder-tree": { w: 360, h: 500 },
+      };
+      const sz = dims[appId] || { w: 460, h: 440 };
+      const win: DesktopWindowInstance = {
+        id: `win_native_${appId}`,
+        kind: "native",
+        title: settings.lang === "fa" ? def.titleFa : def.titleEn,
+        nativeAppId: appId,
+        x: Math.max(
+          32,
+          Math.round((window.innerWidth - sz.w) / 2) + offset - 40
+        ),
+        y: Math.max(58, Math.round((window.innerHeight - sz.h) / 2) + offset - 30),
+        width: sz.w,
+        height: sz.h,
+        minimized: false,
+        maximized: false,
+        zIndex: nextZ,
+      };
+      setDesktopWindows((prev) => [...prev, win]);
+    },
+    [desktopWindows, focusDesktopWindow, settings.lang]
+  );
 
   const handleRefreshSingleHdIcon = async (node: BookmarkNode) => {
     if (!node.url) return;
@@ -1990,7 +2059,126 @@ export function App() {
       </AnimatePresence>
 
       {/* =========================================================
-          BOTTOM OS TASKBAR DOCK (Show Apps + Pinned Bookmarks + System Tools)
+          MULTI-WINDOW FLOATING DESKTOP WINDOWS (Native Apps + Web Apps!)
+         ========================================================= */}
+      <AnimatePresence>
+        {desktopWindows.map((win) => {
+          const maxZ = desktopWindows.reduce(
+            (m, item) => (item.minimized ? m : Math.max(m, item.zIndex)),
+            0
+          );
+          return (
+            <DesktopWindow
+              key={win.id}
+              win={win}
+              isFocused={win.zIndex === maxZ}
+              onFocus={() => focusDesktopWindow(win.id)}
+              onClose={() => closeDesktopWindow(win.id)}
+              onMinimize={() =>
+                setDesktopWindows((prev) =>
+                  prev.map((w) =>
+                    w.id === win.id ? { ...w, minimized: true } : w
+                  )
+                )
+              }
+              onToggleMaximize={() =>
+                setDesktopWindows((prev) =>
+                  prev.map((w) =>
+                    w.id === win.id ? { ...w, maximized: !w.maximized } : w
+                  )
+                )
+              }
+              onMove={(x, y) =>
+                setDesktopWindows((prev) =>
+                  prev.map((w) => (w.id === win.id ? { ...w, x, y } : w))
+                )
+              }
+              onResize={(width, height) =>
+                setDesktopWindows((prev) =>
+                  prev.map((w) =>
+                    w.id === win.id ? { ...w, width, height } : w
+                  )
+                )
+              }
+              onReloadWeb={
+                win.kind === "web"
+                  ? () =>
+                      setWebReloadKeys((prev) => ({
+                        ...prev,
+                        [win.id]: (prev[win.id] || 0) + 1,
+                      }))
+                  : undefined
+              }
+            >
+              {win.kind === "web" && win.url ? (
+                <iframe
+                  key={`${win.id}_${webReloadKeys[win.id] || 0}`}
+                  src={win.url}
+                  title={win.title}
+                  className="h-full w-full border-0 bg-white"
+                  allow="clipboard-read; clipboard-write; fullscreen; microphone; camera"
+                />
+              ) : win.nativeAppId === "calculator" ? (
+                <CalculatorApp />
+              ) : win.nativeAppId === "notes" ? (
+                <NotesApp lang={settings.lang} />
+              ) : win.nativeAppId === "sticky-notes" ? (
+                <StickyNotesApp lang={settings.lang} />
+              ) : win.nativeAppId === "calendar" ? (
+                <div className="glass-scroll h-full overflow-y-auto p-3">
+                  <TripleCalendarWidget
+                    lang={settings.lang}
+                    calendarType={settings.calendarType}
+                    onChangeCalendarType={(calendarType) =>
+                      updateSettings({ calendarType })
+                    }
+                  />
+                </div>
+              ) : win.nativeAppId === "history" ? (
+                <div className="h-full p-3">
+                  <ActivityPanel
+                    lang={settings.lang}
+                    existingUrls={existingUrls}
+                    embedded
+                    onQuickBookmark={(title, url) => {
+                      handleSaveSingleBookmark({
+                        title,
+                        url,
+                        parentId: currentFolderId,
+                      });
+                      showToast(loc.import.success);
+                    }}
+                  />
+                </div>
+              ) : win.nativeAppId === "folder-tree" ? (
+                <div className="h-full p-3">
+                  <FolderTreeSidebar
+                    nodes={nodes}
+                    currentFolderId={currentFolderId}
+                    lang={settings.lang}
+                    embedded
+                    onSelectFolder={(id) => {
+                      setCurrentFolderId(id);
+                      setSearchQuery("");
+                      scrollToOverview();
+                    }}
+                    onCreateSubfolder={(parentId) => {
+                      setEditingNode(null);
+                      setFolderParentOverride(parentId);
+                      setBmModalMode("add-folder");
+                      setBmModalOpen(true);
+                    }}
+                    onDropNodeIntoFolder={handleMoveIntoFolder}
+                  />
+                </div>
+              ) : null}
+            </DesktopWindow>
+          );
+        })}
+      </AnimatePresence>
+
+      {/* =========================================================
+          BOTTOM OS TASKBAR DOCK (Show Apps + Pinned Bookmarks + System Tools + Open Windows)
          ========================================================= */}
       <DesktopDock
         lang={settings.lang}
@@ -2010,6 +2198,7 @@ export function App() {
           }
         }
         pinnedBookmarks={pinnedDockNodes}
+        openWindows={desktopWindows}
         isOverviewOpen={isOverviewOpen}
         activeNativeApps={
           new Set<NativeAppId>([
@@ -2018,6 +2207,9 @@ export function App() {
             ...(activityDrawerOpen ? (["history"] as NativeAppId[]) : []),
             ...(treeDrawerOpen ? (["folder-tree"] as NativeAppId[]) : []),
             ...(focusOpen ? (["focus"] as NativeAppId[]) : []),
+            ...desktopWindows
+              .filter((w) => w.kind === "native" && w.nativeAppId && !w.minimized)
+              .map((w) => w.nativeAppId as NativeAppId),
           ])
         }
         onToggleOverview={() =>
@@ -2031,6 +2223,8 @@ export function App() {
         onPinToDock={handlePinToDockById}
         onUnpinFromDock={handleUnpinFromDockById}
         onOpenNativeApp={handleOpenNativeApp}
+        onFocusWindow={focusDesktopWindow}
+        onCloseWindow={closeDesktopWindow}
       />
 
       {/* Triple Calendar Floating Modal (opens cleanly from Dock or Date Pill) */}

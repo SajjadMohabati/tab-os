@@ -200,6 +200,22 @@ export interface WorkspaceProfile {
   savedTabs?: SavedWorkspaceTab[];
 }
 
+export interface DesktopWindowInstance {
+  id: string;
+  kind: "native" | "web";
+  title: string;
+  nativeAppId?: NativeAppId;
+  url?: string;
+  iconDataUrl?: string;
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  minimized: boolean;
+  maximized: boolean;
+  zIndex: number;
+}
+
 export interface WorkspaceTabInfo {
   id: number;
   title: string;
