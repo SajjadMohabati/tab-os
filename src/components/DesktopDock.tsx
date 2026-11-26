@@ -37,7 +37,7 @@ interface DesktopDockProps {
   focusOpen: boolean;
   onToggleOverview: () => void;
   onOpenFolderShortcut: (folderId: string) => void;
-  onReorderPinned: (draggedId: string, targetId: string) => void;
+  onCommitPinnedOrder: (orderedIds: string[]) => void;
   onPinToDock: (nodeId: string, beforeTargetId?: string) => void;
   onUnpinFromDock: (nodeId: string) => void;
   onToggleDevTools: () => void;
@@ -57,32 +57,37 @@ interface DockTileWrapperProps {
   label: string;
   active?: boolean;
   draggable?: boolean;
-  isDragOver?: boolean;
+  isDraggingSelf?: boolean;
   onClick: (e: React.MouseEvent<HTMLButtonElement>) => void;
   onDragStart?: (e: React.DragEvent<HTMLDivElement>) => void;
   onDrag?: (e: React.DragEvent<HTMLDivElement>) => void;
   onDragOver?: (e: React.DragEvent<HTMLDivElement>) => void;
-  onDragLeave?: () => void;
   onDrop?: (e: React.DragEvent<HTMLDivElement>) => void;
   onDragEnd?: (e: React.DragEvent<HTMLDivElement>) => void;
   children: React.ReactNode;
 }
 
+const LAYOUT_SPRING = {
+  type: "spring" as const,
+  stiffness: 280,
+  damping: 26,
+  mass: 0.7,
+};
+
 /**
- * Single macOS Dock Tile with authentic 60fps Fisheye Magnification Wave.
- * Rises smoothly upward from a bottom-aligned baseline as the pointer glides past!
+ * Single macOS Dock Tile with authentic 60fps Fisheye Magnification Wave
+ * and spring `layout="position"` sliding so icons physically part & swap live!
  */
 function DockTile({
   mouseX,
   label,
   active,
   draggable,
-  isDragOver,
+  isDraggingSelf,
   onClick,
   onDragStart,
   onDrag,
   onDragOver,
-  onDragLeave,
   onDrop,
   onDragEnd,
   children,
@@ -103,56 +108,60 @@ function DockTile({
   const size = useSpring(targetSize, SPRING_CONFIG);
 
   return (
-    <div
-      ref={ref}
-      draggable={draggable}
-      onDragStart={onDragStart}
-      onDrag={onDrag}
-      onDragOver={onDragOver}
-      onDragLeave={onDragLeave}
-      onDrop={onDrop}
-      onDragEnd={onDragEnd}
-      className={cn(
-        "group relative flex shrink-0 flex-col items-center justify-end pb-1.5",
-        isDragOver && "before:absolute before:-start-1 before:bottom-2 before:h-10 before:w-0.5 before:rounded-full before:bg-sky-400"
-      )}
+    <motion.div
+      layout="position"
+      transition={LAYOUT_SPRING}
+      className="group relative flex shrink-0 flex-col items-center justify-end pb-1.5"
     >
-      {/* Crisp macOS Hover Label Pill */}
-      <span className="pointer-events-none absolute -top-9 left-1/2 z-50 hidden max-w-[200px] -translate-x-1/2 translate-y-1.5 truncate whitespace-nowrap rounded-lg border border-white/18 bg-slate-950/92 px-2.5 py-1 text-[11px] font-semibold text-white opacity-0 shadow-xl backdrop-blur-md transition-all duration-250 ease-out group-hover:translate-y-0 group-hover:opacity-100 sm:block">
-        {label}
-      </span>
-
-      <motion.button
-        type="button"
-        aria-label={label}
-        onClick={onClick}
-        style={{ width: size, height: size }}
-        whileTap={{ scale: 0.9 }}
+      <div
+        ref={ref}
+        draggable={draggable}
+        onDragStart={onDragStart}
+        onDrag={onDrag}
+        onDragOver={onDragOver}
+        onDrop={onDrop}
+        onDragEnd={onDragEnd}
         className={cn(
-          "relative flex items-center justify-center overflow-hidden rounded-[22%] shadow-[0_6px_16px_-4px_rgba(0,0,0,0.48),inset_0_1px_0.5px_rgba(255,255,255,0.38)] transition-[box-shadow] duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/70 cursor-pointer",
-          isDragOver && "ring-2 ring-sky-400"
+          "relative flex flex-col items-center justify-end transition-opacity duration-200",
+          isDraggingSelf && "opacity-35 scale-90"
         )}
       >
-        {children}
-      </motion.button>
-
-      {/* Authentic macOS Running Indicator Dot (cleanly spaced below tile!) */}
-      <span
-        aria-hidden
-        style={
-          active
-            ? {
-                backgroundColor: "var(--lg-accent)",
-                boxShadow: "0 0 8px var(--lg-accent)",
-              }
-            : undefined
-        }
-        className={cn(
-          "mt-1 h-1 w-1 rounded-full transition-all duration-200",
-          active ? "scale-100 opacity-100" : "scale-0 opacity-0"
+        {/* Crisp macOS Hover Label Pill */}
+        {!isDraggingSelf && (
+          <span className="pointer-events-none absolute -top-9 left-1/2 z-50 hidden max-w-[200px] -translate-x-1/2 translate-y-1.5 truncate whitespace-nowrap rounded-lg border border-white/18 bg-slate-950/92 px-2.5 py-1 text-[11px] font-semibold text-white opacity-0 shadow-xl backdrop-blur-md transition-all duration-250 ease-out group-hover:translate-y-0 group-hover:opacity-100 sm:block">
+            {label}
+          </span>
         )}
-      />
-    </div>
+
+        <motion.button
+          type="button"
+          aria-label={label}
+          onClick={onClick}
+          style={{ width: size, height: size }}
+          whileTap={{ scale: 0.9 }}
+          className="relative flex items-center justify-center overflow-hidden rounded-[22%] shadow-[0_6px_16px_-4px_rgba(0,0,0,0.48),inset_0_1px_0.5px_rgba(255,255,255,0.38)] transition-[box-shadow] duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/70 cursor-pointer"
+        >
+          {children}
+        </motion.button>
+
+        {/* Authentic macOS Running Indicator Dot (cleanly spaced below tile!) */}
+        <span
+          aria-hidden
+          style={
+            active
+              ? {
+                  backgroundColor: "var(--lg-accent)",
+                  boxShadow: "0 0 8px var(--lg-accent)",
+                }
+              : undefined
+          }
+          className={cn(
+            "mt-1 h-1 w-1 rounded-full transition-all duration-250",
+            active ? "scale-100 opacity-100" : "scale-0 opacity-0"
+          )}
+        />
+      </div>
+    </motion.div>
   );
 }
 
@@ -254,7 +263,7 @@ export function DesktopDock({
   focusOpen,
   onToggleOverview,
   onOpenFolderShortcut,
-  onReorderPinned,
+  onCommitPinnedOrder,
   onPinToDock,
   onUnpinFromDock,
   onToggleDevTools,
@@ -266,10 +275,35 @@ export function DesktopDock({
   const t = getLocale(lang);
   const mouseX = useMotionValue(Infinity);
   const navRef = useRef<HTMLElement>(null);
+  const lastSwapAtRef = useRef<number>(0);
+  const [livePinned, setLivePinned] = useState<BookmarkNode[]>(pinnedBookmarks);
   const [draggedId, setDraggedId] = useState<string | null>(null);
-  const [dragOverId, setDragOverId] = useState<string | null>(null);
   const [externalDragOver, setExternalDragOver] = useState(false);
   const [dragOutHint, setDragOutHint] = useState(false);
+
+  // Keep livePinned synced with props when not actively dragging
+  useEffect(() => {
+    if (!draggedId) {
+      setLivePinned(pinnedBookmarks);
+    }
+  }, [pinnedBookmarks, draggedId]);
+
+  const swapLiveItems = (sourceId: string, targetId: string) => {
+    if (sourceId === targetId) return;
+    const now = Date.now();
+    if (now - lastSwapAtRef.current < 120) return;
+    lastSwapAtRef.current = now;
+
+    setLivePinned((prev) => {
+      const fromIdx = prev.findIndex((item) => item.id === sourceId);
+      const toIdx = prev.findIndex((item) => item.id === targetId);
+      if (fromIdx < 0 || toIdx < 0 || fromIdx === toIdx) return prev;
+      const next = [...prev];
+      const [moved] = next.splice(fromIdx, 1);
+      next.splice(toIdx, 0, moved);
+      return next;
+    });
+  };
 
   // Cohesive first-party macOS App Icon tiles for core TabOS tools
   const systemApps = [
@@ -348,11 +382,14 @@ export function DesktopDock({
         const droppedId = draggedId || e.dataTransfer.getData("text/plain");
         setExternalDragOver(false);
         setDragOutHint(false);
-        if (droppedId && !pinnedIdSet.has(droppedId)) {
-          onPinToDock(droppedId);
+        if (droppedId) {
+          if (pinnedIdSet.has(droppedId)) {
+            onCommitPinnedOrder(livePinned.map((b) => b.id));
+          } else {
+            onPinToDock(droppedId);
+          }
         }
         setDraggedId(null);
-        setDragOverId(null);
       }}
       className="fixed bottom-3 left-1/2 z-40 flex h-[66px] max-w-[calc(100vw-16px)] -translate-x-1/2 select-none items-end px-3 pt-2 pb-0.5"
     >
@@ -391,17 +428,17 @@ export function DesktopDock({
           </div>
         </DockTile>
 
-        {/* Pinned Bookmarks / Apps (Drag to Reorder, Drag Out to Remove, Drop onto Dock to Add!) */}
-        {pinnedBookmarks.length > 0 && (
+        {/* Pinned Bookmarks / Apps (Live Apple macOS Parting & Reordering + Drag Out to Unpin!) */}
+        {livePinned.length > 0 && (
           <>
             <div className="mb-3.5 h-7 w-px shrink-0 bg-white/16" />
-            {pinnedBookmarks.slice(0, 12).map((node) => (
+            {livePinned.slice(0, 12).map((node) => (
               <DockTile
                 key={node.id}
                 mouseX={mouseX}
                 label={node.title}
                 draggable
-                isDragOver={dragOverId === node.id && draggedId !== node.id}
+                isDraggingSelf={draggedId === node.id}
                 onDragStart={(e) => {
                   setDraggedId(node.id);
                   e.dataTransfer.effectAllowed = "move";
@@ -418,43 +455,35 @@ export function DesktopDock({
                   e.preventDefault();
                   e.stopPropagation();
                   e.dataTransfer.dropEffect = "move";
-                  if (draggedId !== node.id) {
-                    setDragOverId(node.id);
+                  if (draggedId && draggedId !== node.id) {
+                    swapLiveItems(draggedId, node.id);
                   }
-                }}
-                onDragLeave={() => {
-                  if (dragOverId === node.id) setDragOverId(null);
                 }}
                 onDrop={(e) => {
                   e.preventDefault();
                   e.stopPropagation();
                   const sourceId =
                     draggedId || e.dataTransfer.getData("text/plain");
-                  if (sourceId && sourceId !== node.id) {
+                  if (sourceId) {
                     if (pinnedIdSet.has(sourceId)) {
-                      onReorderPinned(sourceId, node.id);
+                      onCommitPinnedOrder(livePinned.map((b) => b.id));
                     } else {
                       onPinToDock(sourceId, node.id);
                     }
                   }
                   setDraggedId(null);
-                  setDragOverId(null);
                   setExternalDragOver(false);
                   setDragOutHint(false);
                 }}
                 onDragEnd={(e) => {
                   const rect = navRef.current?.getBoundingClientRect();
                   const clientY = e.clientY;
-                  // Dragged far above the dock -> unpin/remove just like macOS Dock!
-                  if (
-                    rect &&
-                    clientY > 0 &&
-                    clientY < rect.top - 48
-                  ) {
+                  if (rect && clientY > 0 && clientY < rect.top - 48) {
                     onUnpinFromDock(node.id);
+                  } else if (draggedId) {
+                    onCommitPinnedOrder(livePinned.map((b) => b.id));
                   }
                   setDraggedId(null);
-                  setDragOverId(null);
                   setDragOutHint(false);
                 }}
                 onClick={(e) => {
