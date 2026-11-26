@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { memo, useRef, useState } from "react";
 import {
   ExternalLink,
   Maximize2,
@@ -13,6 +13,8 @@ import { openBookmarkUrl } from "../lib/chromeBridge";
 import { cn } from "../lib/utils";
 import { NativeAppIcon } from "./NativeAppIcon";
 
+type ResizeDir = "n" | "s" | "e" | "w" | "ne" | "nw" | "se" | "sw";
+
 interface DesktopWindowProps {
   win: DesktopWindowInstance;
   isFocused: boolean;
@@ -21,12 +23,15 @@ interface DesktopWindowProps {
   onMinimize: () => void;
   onToggleMaximize: () => void;
   onMove: (x: number, y: number) => void;
-  onResize: (width: number, height: number) => void;
+  onResize: (width: number, height: number, x?: number, y?: number) => void;
   onReloadWeb?: () => void;
   children: React.ReactNode;
 }
 
-export function DesktopWindow({
+const MIN_W = 300;
+const MIN_H = 260;
+
+export const DesktopWindow = memo(function DesktopWindow({
   win,
   isFocused,
   onFocus,
@@ -39,7 +44,7 @@ export function DesktopWindow({
   children,
 }: DesktopWindowProps) {
   const [dragging, setDragging] = useState(false);
-  const [resizing, setResizing] = useState(false);
+  const [resizingDir, setResizingDir] = useState<ResizeDir | null>(null);
   const dragRef = useRef<{
     startX: number;
     startY: number;
@@ -47,8 +52,11 @@ export function DesktopWindow({
     origY: number;
   } | null>(null);
   const resizeRef = useRef<{
+    dir: ResizeDir;
     startX: number;
     startY: number;
+    origX: number;
+    origY: number;
     origW: number;
     origH: number;
   } | null>(null);
@@ -94,40 +102,72 @@ export function DesktopWindow({
     dragRef.current = null;
   };
 
-  const startResize = (e: React.PointerEvent<HTMLDivElement>) => {
-    if (win.maximized) return;
-    e.preventDefault();
-    e.stopPropagation();
-    onFocus();
-    e.currentTarget.setPointerCapture(e.pointerId);
-    setResizing(true);
-    resizeRef.current = {
-      startX: e.clientX,
-      startY: e.clientY,
-      origW: win.width,
-      origH: win.height,
+  const startResize =
+    (dir: ResizeDir) => (e: React.PointerEvent<HTMLDivElement>) => {
+      if (win.maximized) return;
+      e.preventDefault();
+      e.stopPropagation();
+      onFocus();
+      e.currentTarget.setPointerCapture(e.pointerId);
+      setResizingDir(dir);
+      resizeRef.current = {
+        dir,
+        startX: e.clientX,
+        startY: e.clientY,
+        origX: win.x,
+        origY: win.y,
+        origW: win.width,
+        origH: win.height,
+      };
     };
-  };
 
   const moveResize = (e: React.PointerEvent<HTMLDivElement>) => {
-    if (!resizing || !resizeRef.current) return;
-    const nextW = Math.max(
-      310,
-      Math.min(window.innerWidth - 24, resizeRef.current.origW + (e.clientX - resizeRef.current.startX))
-    );
-    const nextH = Math.max(
-      280,
-      Math.min(window.innerHeight - 120, resizeRef.current.origH + (e.clientY - resizeRef.current.startY))
-    );
-    onResize(nextW, nextH);
+    if (!resizingDir || !resizeRef.current) return;
+    const { dir, startX, startY, origX, origY, origW, origH } =
+      resizeRef.current;
+    const dx = e.clientX - startX;
+    const dy = e.clientY - startY;
+
+    let nextX = origX;
+    let nextY = origY;
+    let nextW = origW;
+    let nextH = origH;
+
+    const maxW = window.innerWidth - 24;
+    const maxH = window.innerHeight - 116;
+
+    if (dir.includes("e")) {
+      nextW = Math.max(MIN_W, Math.min(maxW, origW + dx));
+    }
+    if (dir.includes("w")) {
+      const clampedW = Math.max(MIN_W, Math.min(maxW, origW - dx));
+      nextX = origX + (origW - clampedW);
+      nextW = clampedW;
+    }
+    if (dir.includes("s")) {
+      nextH = Math.max(MIN_H, Math.min(maxH, origH + dy));
+    }
+    if (dir.includes("n")) {
+      const clampedH = Math.max(MIN_H, Math.min(maxH, origH - dy));
+      const proposedY = origY + (origH - clampedH);
+      if (proposedY >= 46) {
+        nextY = proposedY;
+        nextH = clampedH;
+      } else {
+        nextY = 46;
+        nextH = Math.max(MIN_H, origH + (origY - 46));
+      }
+    }
+
+    onResize(Math.round(nextW), Math.round(nextH), Math.round(nextX), Math.round(nextY));
   };
 
   const endResize = (e: React.PointerEvent<HTMLDivElement>) => {
-    if (!resizing) return;
+    if (!resizingDir) return;
     if (e.currentTarget.hasPointerCapture(e.pointerId)) {
       e.currentTarget.releasePointerCapture(e.pointerId);
     }
-    setResizing(false);
+    setResizingDir(null);
     resizeRef.current = null;
   };
 
@@ -147,19 +187,21 @@ export function DesktopWindow({
         zIndex: win.zIndex,
       };
 
+  const isInteracting = dragging || resizingDir !== null;
+
   return (
     <motion.div
-      initial={{ opacity: 0, scale: 0.94, y: 12 }}
+      initial={{ opacity: 0, scale: 0.95, y: 10 }}
       animate={{ opacity: 1, scale: 1, y: 0 }}
-      exit={{ opacity: 0, scale: 0.94, y: 10 }}
-      transition={{ duration: 0.28, ease: [0.16, 1, 0.3, 1] }}
+      exit={{ opacity: 0, scale: 0.95, y: 8 }}
+      transition={{ duration: 0.24, ease: [0.16, 1, 0.3, 1] }}
       style={style}
       onPointerDown={onFocus}
       className={cn(
-        "fixed flex flex-col overflow-hidden rounded-[22px] border bg-white/94 text-glass-primary backdrop-blur-3xl dark:bg-[#0c101b]/94",
+        "fixed flex flex-col overflow-hidden rounded-[22px] border bg-white/95 text-glass-primary backdrop-blur-2xl dark:bg-[#0c101b]/95",
         isFocused
-          ? "border-black/14 shadow-[0_28px_80px_-14px_rgba(0,0,0,0.68)] dark:border-white/22"
-          : "border-black/8 shadow-[0_18px_50px_-14px_rgba(0,0,0,0.42)] dark:border-white/10"
+          ? "border-black/14 shadow-[0_24px_70px_-14px_rgba(0,0,0,0.65)] dark:border-white/22"
+          : "border-black/8 shadow-[0_14px_40px_-12px_rgba(0,0,0,0.4)] dark:border-white/10"
       )}
     >
       {/* macOS / Windows Floating Titlebar */}
@@ -251,29 +293,93 @@ export function DesktopWindow({
         </div>
       </div>
 
-      {/* Window Body (disable iframe pointer capture during drag/resize for 60fps smoothness!) */}
+      {/* Window Content Body — pointer-events shielded during drag/resize so iframes NEVER steal pointermove! */}
       <div
         className={cn(
-          "relative min-h-0 flex-1 overflow-hidden",
-          (dragging || resizing) && "pointer-events-none select-none"
+          "relative flex-1 overflow-hidden",
+          isInteracting && "pointer-events-none select-none"
         )}
       >
         {children}
       </div>
 
-      {/* Bottom-Right Resize Grip */}
+      {/* Full 8-Direction OS Resize Handles (Edges + Corners) */}
       {!win.maximized && (
-        <div
-          onPointerDown={startResize}
-          onPointerMove={moveResize}
-          onPointerUp={endResize}
-          onPointerCancel={endResize}
-          className="absolute bottom-0 right-0 z-20 h-4 w-4 cursor-nwse-resize"
-          title="Resize"
-        >
-          <span className="absolute bottom-1.5 right-1.5 h-2 w-2 rounded-br-sm border-b-2 border-r-2 border-white/30" />
-        </div>
+        <>
+          {/* Edges */}
+          <div
+            onPointerDown={startResize("n")}
+            onPointerMove={moveResize}
+            onPointerUp={endResize}
+            onPointerCancel={endResize}
+            className="absolute inset-x-3 top-0 z-30 h-1.5 cursor-ns-resize"
+          />
+          <div
+            onPointerDown={startResize("s")}
+            onPointerMove={moveResize}
+            onPointerUp={endResize}
+            onPointerCancel={endResize}
+            className="absolute inset-x-3 bottom-0 z-30 h-2 cursor-ns-resize"
+          />
+          <div
+            onPointerDown={startResize("w")}
+            onPointerMove={moveResize}
+            onPointerUp={endResize}
+            onPointerCancel={endResize}
+            className="absolute inset-y-3 left-0 z-30 w-2 cursor-ew-resize"
+          />
+          <div
+            onPointerDown={startResize("e")}
+            onPointerMove={moveResize}
+            onPointerUp={endResize}
+            onPointerCancel={endResize}
+            className="absolute inset-y-3 right-0 z-30 w-2 cursor-ew-resize"
+          />
+
+          {/* Corners */}
+          <div
+            onPointerDown={startResize("nw")}
+            onPointerMove={moveResize}
+            onPointerUp={endResize}
+            onPointerCancel={endResize}
+            className="absolute left-0 top-0 z-40 h-3.5 w-3.5 cursor-nwse-resize"
+          />
+          <div
+            onPointerDown={startResize("ne")}
+            onPointerMove={moveResize}
+            onPointerUp={endResize}
+            onPointerCancel={endResize}
+            className="absolute right-0 top-0 z-40 h-3.5 w-3.5 cursor-nesw-resize"
+          />
+          <div
+            onPointerDown={startResize("sw")}
+            onPointerMove={moveResize}
+            onPointerUp={endResize}
+            onPointerCancel={endResize}
+            className="absolute bottom-0 left-0 z-40 h-3.5 w-3.5 cursor-nesw-resize"
+          />
+          <div
+            onPointerDown={startResize("se")}
+            onPointerMove={moveResize}
+            onPointerUp={endResize}
+            onPointerCancel={endResize}
+            className="group/grip absolute bottom-0 right-0 z-40 flex h-5 w-5 cursor-nwse-resize items-end justify-end p-1"
+            title="Resize"
+          >
+            <svg
+              viewBox="0 0 10 10"
+              className="h-2.5 w-2.5 text-glass-muted opacity-55 transition-opacity group-hover/grip:opacity-100"
+            >
+              <path
+                d="M9 1L1 9M9 5L5 9"
+                stroke="currentColor"
+                strokeWidth="1.5"
+                strokeLinecap="round"
+              />
+            </svg>
+          </div>
+        </>
       )}
     </motion.div>
   );
-}
+});

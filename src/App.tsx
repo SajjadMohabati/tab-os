@@ -2495,10 +2495,18 @@ export function App() {
                   prev.map((w) => (w.id === win.id ? { ...w, x, y } : w))
                 )
               }
-              onResize={(width, height) =>
+              onResize={(width, height, x, y) =>
                 setDesktopWindows((prev) =>
                   prev.map((w) =>
-                    w.id === win.id ? { ...w, width, height } : w
+                    w.id === win.id
+                      ? {
+                          ...w,
+                          width,
+                          height,
+                          x: x !== undefined ? x : w.x,
+                          y: y !== undefined ? y : w.y,
+                        }
+                      : w
                   )
                 )
               }
