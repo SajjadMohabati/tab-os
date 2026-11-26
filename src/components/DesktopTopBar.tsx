@@ -3,6 +3,7 @@ import {
   Calendar,
   Check,
   Clock,
+  Download,
   Gauge,
   Globe,
   History,
@@ -30,7 +31,11 @@ import {
   GREGORIAN_MONTHS_SHORT_EN,
   JALALI_MONTHS_FA,
 } from "../lib/calendarEngine";
-import { getLocale } from "../lib/i18n";
+import { fmt, getLocale } from "../lib/i18n";
+import {
+  downloadReleaseDirect,
+  type TabOsReleaseInfo,
+} from "../lib/updateChecker";
 import { cn, formatDigits } from "../lib/utils";
 import { getWorkspaceColorHex } from "../lib/workspaceBridge";
 import { WorkspacePopover } from "./WorkspacePopover";
@@ -65,6 +70,7 @@ interface DesktopTopBarProps {
   onToggleLang: () => void;
   onToggleTheme: () => void;
   onOpenStudio: () => void;
+  updateInfo?: TabOsReleaseInfo | null;
 }
 
 /**
@@ -104,6 +110,7 @@ export const DesktopTopBar = memo(function DesktopTopBar({
   onToggleLang,
   onToggleTheme,
   onOpenStudio,
+  updateInfo,
 }: DesktopTopBarProps) {
   const loc = getLocale(lang);
   const tb = loc.topbar;
@@ -319,6 +326,23 @@ export const DesktopTopBar = memo(function DesktopTopBar({
 
       {/* End: Minimal System Tray (zero overlap with Bottom Dock) */}
       <div className="flex items-center gap-0.5 sm:gap-1">
+        {updateInfo?.hasUpdate && (
+          <button
+            type="button"
+            onClick={() => downloadReleaseDirect(updateInfo.downloadUrl)}
+            title={fmt(loc.studio.downloadUpdateBtn, {
+              version: updateInfo.latestVersion,
+            })}
+            className="inline-flex h-7 items-center gap-1.5 rounded-full border border-emerald-400/40 bg-emerald-500/20 px-2.5 text-[11px] font-bold text-emerald-300 transition-all hover:bg-emerald-500/30 active:scale-95 cursor-pointer"
+          >
+            <Download className="h-3 w-3" />
+            <span>
+              {fmt(loc.studio.updatePill, {
+                version: updateInfo.latestVersion,
+              })}
+            </span>
+          </button>
+        )}
         <button
           type="button"
           onClick={onToggleDesktopLocked}

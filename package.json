@@ -6,6 +6,7 @@
   "scripts": {
     "dev": "vite",
     "build": "tsc -b && vite build",
+    "release:zip": "node scripts/build-release.mjs",
     "preview": "vite preview --port 4173 --host 127.0.0.1",
     "lint": "eslint ."
   },

@@ -84,6 +84,11 @@ import {
   ungroupCurrentTab,
 } from "./lib/workspaceBridge";
 import { fetchHighestQualityIcon } from "./lib/hdIconEngine";
+import {
+  checkForTabOsUpdate,
+  getCachedUpdateInfo,
+  type TabOsReleaseInfo,
+} from "./lib/updateChecker";
 import type { DevToolId } from "./lib/devUtils";
 import { fmt, getLocale } from "./lib/i18n";
 import {
@@ -260,6 +265,9 @@ export function App() {
   const [movingNode, setMovingNode] = useState<BookmarkNode | null>(null);
 
   const [toastMessage, setToastMessage] = useState<string | null>(null);
+  const [updateInfo, setUpdateInfo] = useState<TabOsReleaseInfo | null>(() =>
+    getCachedUpdateInfo()
+  );
   const [refreshingIds, setRefreshingIds] = useState<Record<string, boolean>>(
     {}
   );
@@ -560,6 +568,16 @@ export function App() {
     if (allBms.length === 0) return;
     triggerHdIconBatch(allBms, true);
   }, [nodes, triggerHdIconBatch]);
+
+  // Lazy background GitHub Releases update check (runs 3.5s after idle, cached for 6h)
+  useEffect(() => {
+    const id = window.setTimeout(() => {
+      checkForTabOsUpdate(false).then((info) => {
+        if (info) setUpdateInfo(info);
+      });
+    }, 3500);
+    return () => window.clearTimeout(id);
+  }, []);
 
   // Auto-hide onboarding scroll cue after 6s, and permanently dismiss once user opens App Drawer
   useEffect(() => {
@@ -1762,6 +1780,7 @@ export function App() {
           setStudioTab(undefined);
           setStudioModalOpen(true);
         }}
+        updateInfo={updateInfo}
       />
 
       {/* Apple Dynamic Island Focus Timer */}

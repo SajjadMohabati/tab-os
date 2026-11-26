@@ -31,7 +31,14 @@ import type {
 } from "../types";
 import { ACCENT_PALETTE, BUILTIN_BACKGROUNDS, GLASS_PRESETS } from "../lib/db";
 import { NATIVE_APPS } from "../lib/systemFolders";
-import { getLocale } from "../lib/i18n";
+import { fmt, getLocale } from "../lib/i18n";
+import {
+  checkForTabOsUpdate,
+  downloadReleaseDirect,
+  getCachedUpdateInfo,
+  getInstalledVersion,
+  type TabOsReleaseInfo,
+} from "../lib/updateChecker";
 import { cn, formatDigits, normalizeUrl, uid } from "../lib/utils";
 import { ClockWidget } from "./ClockWidget";
 import { NativeAppIcon } from "./NativeAppIcon";
@@ -65,6 +72,10 @@ export function StudioModal({
   const t = loc.studio;
   const [tab, setTab] = useState<StudioTab>(initialTab || "glass");
   const [bgUrlInput, setBgUrlInput] = useState("");
+  const [updateInfo, setUpdateInfo] = useState<TabOsReleaseInfo | null>(() =>
+    getCachedUpdateInfo()
+  );
+  const [checkingUpdate, setCheckingUpdate] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
@@ -1202,6 +1213,69 @@ export function StudioModal({
                     <Download className="h-4 w-4 accent-text" />
                     {t.exportJsonBookmarks}
                   </button>
+
+                  {/* About TabOS & GitHub Releases Auto-Update Card */}
+                  <div className="mt-2 flex flex-col gap-3 rounded-2xl border border-white/12 bg-white/5 p-4">
+                    <div className="flex items-center justify-between gap-2">
+                      <div>
+                        <div className="text-xs font-extrabold text-glass-primary">
+                          {t.aboutTitle}
+                        </div>
+                        <div className="mt-0.5 text-[11px] font-semibold text-sky-400">
+                          {t.createdBy}
+                        </div>
+                      </div>
+                      <span
+                        dir="ltr"
+                        className="rounded-full border border-white/14 bg-white/8 px-2.5 py-1 font-mono text-[11px] font-bold text-glass-secondary"
+                      >
+                        v{getInstalledVersion()}
+                      </span>
+                    </div>
+
+                    <div className="flex flex-wrap items-center justify-between gap-2 border-t border-white/10 pt-3">
+                      <span className="text-[11px] font-semibold text-glass-muted">
+                        {checkingUpdate
+                          ? t.checkingUpdate
+                          : updateInfo?.hasUpdate
+                            ? fmt(t.updateAvailable, {
+                                version: updateInfo.latestVersion,
+                              })
+                            : t.upToDate}
+                      </span>
+
+                      <div className="flex items-center gap-2">
+                        <button
+                          type="button"
+                          disabled={checkingUpdate}
+                          onClick={async () => {
+                            setCheckingUpdate(true);
+                            const res = await checkForTabOsUpdate(true);
+                            setUpdateInfo(res);
+                            setCheckingUpdate(false);
+                          }}
+                          className="liquid-pill inline-flex min-h-8 items-center gap-1.5 rounded-full px-3 text-[11px] font-bold text-glass-primary disabled:opacity-50 cursor-pointer"
+                        >
+                          {t.checkUpdateBtn}
+                        </button>
+
+                        {updateInfo?.hasUpdate && (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              downloadReleaseDirect(updateInfo.downloadUrl)
+                            }
+                            className="inline-flex min-h-8 items-center gap-1.5 rounded-full bg-emerald-500 px-3.5 text-[11px] font-bold text-white shadow transition-all hover:bg-emerald-400 active:scale-95 cursor-pointer"
+                          >
+                            <Download className="h-3.5 w-3.5" />
+                            {fmt(t.downloadUpdateBtn, {
+                              version: updateInfo.latestVersion,
+                            })}
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  </div>
                 </div>
               )}
             </div>

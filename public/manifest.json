@@ -3,7 +3,10 @@
   "name": "TabOS",
   "short_name": "TabOS",
   "version": "3.0.0",
-  "description": "TabOS — Apple Liquid Glass Desktop OS for Chrome New Tab with draggable widgets, macOS-style dock, infinite bookmark folders, triple calendar, and offline developer tools.",
+  "author": "Sajjad Mohabati",
+  "homepage_url": "https://github.com/SajjadMohabati/tab-os-releases",
+  "minimum_chrome_version": "116",
+  "description": "TabOS — Liquid Glass Desktop OS for Chrome New Tab with Dock, Widgets, Multi-Window & DevTools. Created by Sajjad Mohabati.",
   "chrome_url_overrides": {
     "newtab": "index.html"
   },
