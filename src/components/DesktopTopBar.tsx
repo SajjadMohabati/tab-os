@@ -3,20 +3,15 @@ import {
   Calendar,
   Check,
   Clock,
-  Code2,
-  Command,
   Globe,
   History,
-  LayoutGrid,
   Moon,
   Move,
   Plus,
-  RefreshCw,
   RotateCcw,
   Search,
   SlidersHorizontal,
   Sun,
-  Timer,
 } from "lucide-react";
 import { Popover } from "radix-ui";
 import type { DesktopWidgetItem, DesktopWidgetType } from "../types";
@@ -31,40 +26,35 @@ import { cn, formatDigits } from "../lib/utils";
 interface DesktopTopBarProps {
   lang: "fa" | "en";
   theme: "dark" | "light";
-  isOverviewOpen: boolean;
-  isSyncing: boolean;
   editMode: boolean;
   widgets: DesktopWidgetItem[];
-  onToggleOverview: () => void;
   onToggleEditMode: () => void;
   onToggleWidget: (type: DesktopWidgetType) => void;
   onResetWidgets: () => void;
   onOpenCalendar: () => void;
   onOpenPalette: () => void;
-  onOpenDevTools: () => void;
-  onToggleFocus: () => void;
-  onSyncChrome: () => void;
   onToggleLang: () => void;
   onToggleTheme: () => void;
   onOpenStudio: () => void;
 }
 
+/**
+ * Clean macOS / GNOME Top OS Menu Bar:
+ *  - Zero duplicates with the Bottom Dock!
+ *  - Start: TabOS brand, + Widgets manager (includes Arrange Desktop & Reset), Done badge in editMode.
+ *  - Center: Crisp live Date & Time pill (clicks open Triple Calendar).
+ *  - End: Minimal System Tray (⌘K, Language, Theme, Settings).
+ */
 export function DesktopTopBar({
   lang,
   theme,
-  isOverviewOpen,
-  isSyncing,
   editMode,
   widgets,
-  onToggleOverview,
   onToggleEditMode,
   onToggleWidget,
   onResetWidgets,
   onOpenCalendar,
   onOpenPalette,
-  onOpenDevTools,
-  onToggleFocus,
-  onSyncChrome,
   onToggleLang,
   onToggleTheme,
   onOpenStudio,
@@ -83,8 +73,8 @@ export function DesktopTopBar({
   const mm = formatDigits(String(now.getMinutes()).padStart(2, "0"), lang);
   const centerDate =
     lang === "fa"
-      ? `${formatDigits(triple.jalali.jd, "fa")} ${JALALI_MONTHS_FA[triple.jalali.jm - 1]}  •  ${hh}:${mm}`
-      : `${GREGORIAN_MONTHS_SHORT_EN[triple.gregorian.gm - 1]} ${triple.gregorian.gd}  •  ${hh}:${mm}`;
+      ? `${formatDigits(triple.jalali.jd, "fa")} ${JALALI_MONTHS_FA[triple.jalali.jm - 1]}  ·  ${hh}:${mm}`
+      : `${GREGORIAN_MONTHS_SHORT_EN[triple.gregorian.gm - 1]} ${triple.gregorian.gd}  ·  ${hh}:${mm}`;
 
   const widgetDefs: Array<{
     type: DesktopWidgetType;
@@ -98,14 +88,14 @@ export function DesktopTopBar({
   ];
 
   return (
-    <header className="fixed inset-x-0 top-0 z-40 flex h-11 items-center justify-between border-b border-white/10 bg-black/25 px-3 text-xs backdrop-blur-2xl dark:bg-black/35 sm:px-4">
-      {/* Start: OS Menu, Apps Overview & Widgets Manager */}
-      <div className="flex items-center gap-1.5">
+    <header className="fixed inset-x-0 top-0 z-40 flex h-11 select-none items-center justify-between border-b border-black/8 bg-white/55 px-3 text-xs backdrop-blur-2xl transition-colors dark:border-white/10 dark:bg-black/32 sm:px-4">
+      {/* Start: Brand & Widgets Menu */}
+      <div className="flex items-center gap-1">
         <button
           type="button"
           onClick={onOpenPalette}
           title={loc.brandTooltip}
-          className="flex h-8 items-center gap-2 rounded-full px-2 font-bold text-glass-primary transition-colors hover:bg-white/12 cursor-pointer"
+          className="flex h-8 items-center gap-2 rounded-full px-2 font-bold tracking-tight text-glass-primary transition-all duration-150 hover:bg-black/6 active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/50 dark:hover:bg-white/12 cursor-pointer"
         >
           <img
             src="./icons/icon48.png"
@@ -115,26 +105,12 @@ export function DesktopTopBar({
           <span className="hidden sm:inline">{loc.appTitle}</span>
         </button>
 
-        <button
-          type="button"
-          onClick={onToggleOverview}
-          className={cn(
-            "flex h-8 items-center gap-1.5 rounded-full px-2.5 font-semibold transition-colors cursor-pointer",
-            isOverviewOpen
-              ? "bg-white/20 text-glass-primary"
-              : "text-glass-secondary hover:bg-white/10 hover:text-glass-primary"
-          )}
-        >
-          <LayoutGrid className="h-3.5 w-3.5 accent-text" />
-          <span>{tb.appsBtn}</span>
-        </button>
-
-        {/* Widgets Popover (+ Add/Remove Widgets & Arrange Mode) */}
+        {/* Widgets & Layout Popover */}
         <Popover.Root>
           <Popover.Trigger asChild>
             <button
               type="button"
-              className="flex h-8 items-center gap-1.5 rounded-full px-2.5 font-semibold text-glass-secondary transition-colors hover:bg-white/10 hover:text-glass-primary cursor-pointer"
+              className="flex h-8 items-center gap-1.5 rounded-full px-2.5 font-semibold text-glass-secondary transition-all duration-150 hover:bg-black/6 hover:text-glass-primary active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/50 dark:hover:bg-white/10 cursor-pointer"
             >
               <Plus className="h-3.5 w-3.5 accent-text" />
               <span>{tb.widgetsBtn}</span>
@@ -146,13 +122,13 @@ export function DesktopTopBar({
               sideOffset={8}
               align="start"
               dir={lang === "fa" ? "rtl" : "ltr"}
-              className="liquid-glass-modal z-50 w-64 rounded-[22px] p-3 text-glass-primary shadow-2xl outline-none"
+              className="liquid-glass-modal z-50 w-64 rounded-[22px] p-2.5 text-glass-primary shadow-2xl outline-none"
             >
-              <div className="mb-2 px-1 text-xs font-extrabold text-glass-secondary">
+              <div className="mb-1.5 px-2 text-[11px] font-bold uppercase tracking-wider text-glass-muted">
                 {tb.widgetsTitle}
               </div>
 
-              <div className="flex flex-col gap-1">
+              <div className="flex flex-col gap-0.5">
                 {widgetDefs.map((w) => {
                   const Icon = w.icon;
                   const active = Boolean(
@@ -164,14 +140,14 @@ export function DesktopTopBar({
                       type="button"
                       onClick={() => onToggleWidget(w.type)}
                       className={cn(
-                        "flex min-h-10 items-center justify-between rounded-xl px-3 text-xs font-semibold transition-colors cursor-pointer",
+                        "flex min-h-9 items-center justify-between rounded-xl px-2.5 text-xs font-semibold transition-colors cursor-pointer",
                         active
-                          ? "bg-white/18 text-glass-primary"
+                          ? "bg-white/16 text-glass-primary"
                           : "text-glass-muted hover:bg-white/10 hover:text-glass-primary"
                       )}
                     >
                       <span className="flex items-center gap-2">
-                        <Icon className="h-4 w-4 accent-text" />
+                        <Icon className="h-3.5 w-3.5 accent-text" />
                         {w.label}
                       </span>
                       {active && <Check className="h-3.5 w-3.5 accent-text" />}
@@ -184,8 +160,17 @@ export function DesktopTopBar({
 
               <button
                 type="button"
+                onClick={onToggleEditMode}
+                className="hidden min-h-9 w-full items-center gap-2 rounded-xl px-2.5 text-xs font-semibold text-glass-secondary transition-colors hover:bg-white/10 hover:text-glass-primary md:flex cursor-pointer"
+              >
+                <Move className="h-3.5 w-3.5 text-emerald-400" />
+                {editMode ? tb.doneEditing : tb.editDesktop}
+              </button>
+
+              <button
+                type="button"
                 onClick={onResetWidgets}
-                className="flex min-h-9 w-full items-center gap-2 rounded-xl px-3 text-xs font-semibold text-glass-muted hover:bg-white/10 hover:text-glass-primary cursor-pointer"
+                className="flex min-h-9 w-full items-center gap-2 rounded-xl px-2.5 text-xs font-semibold text-glass-muted transition-colors hover:bg-white/10 hover:text-glass-primary cursor-pointer"
               >
                 <RotateCcw className="h-3.5 w-3.5" />
                 {tb.resetWidgets}
@@ -194,74 +179,45 @@ export function DesktopTopBar({
           </Popover.Portal>
         </Popover.Root>
 
-        {/* Arrange Desktop Toggle */}
-        <button
-          type="button"
-          onClick={onToggleEditMode}
-          className={cn(
-            "hidden h-8 items-center gap-1.5 rounded-full px-2.5 font-semibold transition-colors md:inline-flex cursor-pointer",
-            editMode
-              ? "bg-emerald-500/25 text-emerald-300 ring-1 ring-emerald-400/50"
-              : "text-glass-secondary hover:bg-white/10 hover:text-glass-primary"
-          )}
-        >
-          <Move className="h-3.5 w-3.5" />
-          <span>{editMode ? tb.doneEditing : tb.editDesktop}</span>
-        </button>
+        {/* Contextual Done pill — appears ONLY when actively arranging desktop */}
+        {editMode && (
+          <button
+            type="button"
+            onClick={onToggleEditMode}
+            className="hidden h-7 items-center gap-1.5 rounded-full bg-emerald-500/22 px-3 text-[11px] font-bold text-emerald-300 ring-1 ring-emerald-400/45 transition-all hover:bg-emerald-500/30 active:scale-95 md:inline-flex cursor-pointer"
+          >
+            <Check className="h-3 w-3" />
+            <span>{tb.doneEditing}</span>
+          </button>
+        )}
       </div>
 
-      {/* Center: GNOME-style Date & Time Pill */}
+      {/* Center: Live Date & Time Pill */}
       <button
         type="button"
         onClick={onOpenCalendar}
-        className="hidden h-8 items-center rounded-full px-3 text-xs font-bold text-glass-primary transition-colors hover:bg-white/12 md:inline-flex cursor-pointer"
+        className="hidden h-8 items-center rounded-full px-3 text-xs font-semibold tabular-nums text-glass-primary transition-all duration-150 hover:bg-black/6 active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/50 dark:hover:bg-white/12 md:inline-flex cursor-pointer"
       >
         {centerDate}
       </button>
 
-      {/* End: System Tray */}
+      {/* End: Minimal System Tray (zero overlap with Bottom Dock) */}
       <div className="flex items-center gap-0.5 sm:gap-1">
         <button
           type="button"
           onClick={onOpenPalette}
+          dir="ltr"
           title={loc.dock.commandPalette}
-          className="flex h-8 w-8 items-center justify-center rounded-full text-glass-secondary hover:bg-white/12 hover:text-glass-primary cursor-pointer"
+          className="hidden h-7 items-center rounded-full border border-black/10 bg-black/5 px-2.5 font-mono text-[11px] font-semibold text-glass-secondary transition-all duration-150 hover:bg-black/10 hover:text-glass-primary active:scale-95 dark:border-white/12 dark:bg-white/6 dark:hover:bg-white/14 sm:inline-flex cursor-pointer"
         >
-          <Command className="h-3.5 w-3.5" />
-        </button>
-
-        <button
-          type="button"
-          onClick={onOpenDevTools}
-          title={loc.dock.devTools}
-          className="flex h-8 w-8 items-center justify-center rounded-full text-glass-secondary hover:bg-white/12 hover:text-glass-primary cursor-pointer"
-        >
-          <Code2 className="h-3.5 w-3.5" />
-        </button>
-
-        <button
-          type="button"
-          onClick={onToggleFocus}
-          title={loc.dock.focusTimer}
-          className="hidden h-8 w-8 items-center justify-center rounded-full text-glass-secondary hover:bg-white/12 hover:text-glass-primary sm:flex cursor-pointer"
-        >
-          <Timer className="h-3.5 w-3.5" />
-        </button>
-
-        <button
-          type="button"
-          onClick={onSyncChrome}
-          title={loc.dock.syncChrome}
-          className="flex h-8 w-8 items-center justify-center rounded-full text-glass-secondary hover:bg-white/12 hover:text-glass-primary cursor-pointer"
-        >
-          <RefreshCw className={cn("h-3.5 w-3.5", isSyncing && "animate-spin accent-text")} />
+          ⌘K
         </button>
 
         <button
           type="button"
           onClick={onToggleLang}
           title={loc.dock.switchLang}
-          className="flex h-8 items-center gap-1 rounded-full px-2 text-[11px] font-extrabold text-glass-secondary hover:bg-white/12 hover:text-glass-primary cursor-pointer"
+          className="flex h-8 items-center gap-1 rounded-full px-2 text-[11px] font-bold text-glass-secondary transition-all duration-150 hover:bg-black/6 hover:text-glass-primary active:scale-95 dark:hover:bg-white/12 cursor-pointer"
         >
           <Globe className="h-3.5 w-3.5 accent-text" />
           <span>{lang === "fa" ? "EN" : "فا"}</span>
@@ -271,12 +227,15 @@ export function DesktopTopBar({
           type="button"
           onClick={onToggleTheme}
           title={theme === "dark" ? loc.dock.themeLight : loc.dock.themeDark}
-          className="flex h-8 w-8 items-center justify-center rounded-full text-glass-secondary hover:bg-white/12 hover:text-glass-primary cursor-pointer"
+          aria-label={
+            theme === "dark" ? loc.dock.themeLight : loc.dock.themeDark
+          }
+          className="flex h-8 w-8 items-center justify-center rounded-full text-glass-secondary transition-all duration-150 hover:bg-black/6 hover:text-glass-primary active:scale-90 dark:hover:bg-white/12 cursor-pointer"
         >
           {theme === "dark" ? (
             <Sun className="h-3.5 w-3.5 text-amber-300" />
           ) : (
-            <Moon className="h-3.5 w-3.5 text-indigo-400" />
+            <Moon className="h-3.5 w-3.5 text-indigo-500" />
           )}
         </button>
 
@@ -284,7 +243,8 @@ export function DesktopTopBar({
           type="button"
           onClick={onOpenStudio}
           title={loc.dock.studio}
-          className="flex h-8 w-8 items-center justify-center rounded-full text-glass-secondary hover:bg-white/12 hover:text-glass-primary cursor-pointer"
+          aria-label={loc.dock.studio}
+          className="flex h-8 w-8 items-center justify-center rounded-full text-glass-secondary transition-all duration-150 hover:bg-black/6 hover:text-glass-primary active:scale-90 dark:hover:bg-white/12 cursor-pointer"
         >
           <SlidersHorizontal className="h-3.5 w-3.5" />
         </button>

@@ -9,8 +9,8 @@
 }
 
 :root {
-  --font-sans: "Vazirmatn", -apple-system, BlinkMacSystemFont, "SF Pro Display",
-    "Segoe UI", sans-serif;
+  --font-sans: -apple-system, BlinkMacSystemFont, "SF Pro Display", "Inter",
+    "Segoe UI", "Vazirmatn", sans-serif;
 
   /* Dynamic Apple Liquid Glass Controls (updated live from Studio) */
   --lg-blur: 24px;
@@ -18,7 +18,7 @@
   --lg-sat: 205%;
   --lg-glow: 0.68;
   --lg-refraction: 0.55;
-  --lg-accent: #60a5fa;
+  --lg-accent: #38bdf8;
 
   /* Light Mode (Crystal Dew) */
   --lg-surface-rgb: 255, 255, 255;
@@ -51,6 +51,11 @@
   box-sizing: border-box;
 }
 
+html[lang="fa"] {
+  --font-sans: "Vazirmatn", -apple-system, BlinkMacSystemFont, "SF Pro Display",
+    "Segoe UI", sans-serif;
+}
+
 html,
 body {
   margin: 0;
@@ -59,6 +64,8 @@ body {
   overflow-x: hidden;
   font-family: var(--font-sans);
   color: var(--text-primary);
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
 }
 
 /* =========================================================
@@ -370,7 +377,18 @@ body {
   }
 }
 
-@keyframes drawerSlideIn {
+@keyframes drawerSlideInLtr {
+  0% {
+    opacity: 0;
+    transform: translateX(-24px) scale(0.98);
+  }
+  100% {
+    opacity: 1;
+    transform: translateX(0) scale(1);
+  }
+}
+
+@keyframes drawerSlideInRtl {
   0% {
     opacity: 0;
     transform: translateX(24px) scale(0.98);
@@ -378,6 +396,18 @@ body {
   100% {
     opacity: 1;
     transform: translateX(0) scale(1);
+  }
+}
+
+@keyframes gentleBob {
+  0%,
+  100% {
+    transform: translateY(0);
+    opacity: 0.55;
+  }
+  50% {
+    transform: translateY(3px);
+    opacity: 0.95;
   }
 }
 
@@ -393,23 +423,31 @@ body {
 
 /* Automatic Apple spring entrance for all Radix modals, drawers & dropdowns */
 .liquid-glass-modal[data-state="open"].left-1\/2 {
-  animation: modalSpringIn 0.28s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+  animation: modalSpringIn 0.26s cubic-bezier(0.22, 1, 0.36, 1) forwards;
 }
 
 .liquid-glass-modal[data-state="open"].inset-y-4 {
-  animation: drawerSlideIn 0.28s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+  animation: drawerSlideInLtr 0.28s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+[dir="rtl"] .liquid-glass-modal[data-state="open"].inset-y-4 {
+  animation: drawerSlideInRtl 0.28s cubic-bezier(0.22, 1, 0.36, 1) forwards;
 }
 
 .liquid-glass-modal[data-state="open"][role="menu"] {
-  animation: menuPopIn 0.18s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+  animation: menuPopIn 0.16s cubic-bezier(0.22, 1, 0.36, 1) forwards;
 }
 
 [data-state="open"].fixed.inset-0 {
-  animation: overlayFadeIn 0.2s ease-out forwards;
+  animation: overlayFadeIn 0.18s ease-out forwards;
 }
 
 .animate-colon {
   animation: colonPulse 1.8s ease-in-out infinite;
+}
+
+.animate-gentle-bob {
+  animation: gentleBob 2.6s ease-in-out infinite;
 }
 
 .animate-liquid-orb {

@@ -8,8 +8,8 @@ import type {
 } from "../types";
 
 export const DEFAULT_WIDGETS: DesktopWidgetItem[] = [
-  { id: "w_clock", type: "clock", enabled: true, x: 50, y: 29 },
-  { id: "w_search", type: "search", enabled: true, x: 50, y: 63 },
+  { id: "w_clock", type: "clock", enabled: true, x: 50, y: 31 },
+  { id: "w_search", type: "search", enabled: true, x: 50, y: 61 },
   { id: "w_calendar", type: "calendar", enabled: false, x: 18, y: 46 },
   { id: "w_activity", type: "activity", enabled: false, x: 82, y: 46 },
 ];
@@ -155,24 +155,24 @@ export const BUILTIN_BACKGROUNDS: BackgroundItem[] = [
 ];
 
 export const DEFAULT_SETTINGS: AppSettings = {
-  lang: "fa",
+  lang: "en",
   theme: "dark",
-  calendarType: "jalali",
+  calendarType: "gregorian",
   clock24h: true,
   showSeconds: true,
   clock: {
-    font: "vazirmatn",
+    font: "sf-rounded",
     style: "flip-glass",
     colorTheme: "crystal",
-    customColor: "#34d399",
+    customColor: "#38bdf8",
     fontSize: 88,
     letterSpacing: -2,
     glow: 45,
     weight: "semibold",
-    persianDigits: true,
+    persianDigits: false,
     dateStyle: "pill",
-    showJalali: true,
-    showHijri: true,
+    showJalali: false,
+    showHijri: false,
     showGregorian: true,
     showDayProgress: true,
     showGreeting: false,
@@ -188,7 +188,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   glass: {
     ...GLASS_PRESETS.crystal.config,
     opacity: 14,
-    accentColor: "#34d399",
+    accentColor: "#38bdf8",
   },
   layout: {
     mode: "zen",
@@ -207,7 +207,7 @@ export const INITIAL_SEED_NODES: BookmarkNode[] = [
     id: "fld_suggested_devtab",
     parentId: null,
     type: "folder",
-    title: "پیشنهادی TabOS",
+    title: "TabOS Picks",
     order: 0,
     accentColor: "#34d399",
     specialVariant: "suggested",
@@ -336,7 +336,7 @@ function openDb(): Promise<IDBDatabase> {
   return dbPromise;
 }
 
-const FAST_SETTINGS_KEY = "tab_os_settings_v6";
+const FAST_SETTINGS_KEY = "tab_os_settings_v7";
 
 /** Synchronous zero-flash settings bootstrap before IndexedDB resolves */
 export function getFastCachedSettings(): AppSettings {
@@ -374,7 +374,7 @@ export async function loadAppState(): Promise<{
     const nodesReq = tx.objectStore("nodes").getAll();
     const bgsReq = tx.objectStore("backgrounds").getAll();
     const seededReq = tx.objectStore("kv").get("seeded_v1");
-    const settingsReq = tx.objectStore("kv").get("settings_v6");
+    const settingsReq = tx.objectStore("kv").get("settings_v7");
 
     const [nodes, customBackgrounds, seeded, savedSettings] = await Promise.all([
       new Promise<BookmarkNode[]>((res, rej) => {
@@ -498,7 +498,7 @@ export async function saveSettings(settings: AppSettings): Promise<void> {
   const db = await openDb();
   return new Promise((resolve, reject) => {
     const tx = db.transaction("kv", "readwrite");
-    tx.objectStore("kv").put(settings, "settings_v6");
+    tx.objectStore("kv").put(settings, "settings_v7");
     tx.oncomplete = () => resolve();
     tx.onerror = () => reject(tx.error);
   });

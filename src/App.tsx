@@ -9,6 +9,7 @@ import {
 } from "react";
 import {
   CheckCircle2,
+  ChevronDown,
   Folder,
   FolderPlus,
   Image as ImageIcon,
@@ -832,7 +833,7 @@ export function App() {
     <div
       onWheel={handleDesktopWheel}
       onContextMenu={handleDesktopContextMenu}
-      className="relative h-screen w-screen overflow-hidden select-none"
+      className="relative h-screen w-screen overflow-hidden"
     >
       <LiquidFilterSvg />
 
@@ -889,24 +890,13 @@ export function App() {
       <DesktopTopBar
         lang={settings.lang}
         theme={settings.theme}
-        isOverviewOpen={isOverviewOpen}
-        isSyncing={isSyncing}
         editMode={editDesktopMode}
         widgets={settings.widgets}
-        onToggleOverview={() =>
-          isOverviewOpen ? scrollToDesktop() : scrollToOverview()
-        }
         onToggleEditMode={() => setEditDesktopMode((v) => !v)}
         onToggleWidget={handleToggleWidget}
         onResetWidgets={handleResetWidgets}
         onOpenCalendar={() => setCalendarOpen(true)}
         onOpenPalette={() => setPaletteOpen(true)}
-        onOpenDevTools={() => {
-          setDevInitialTool(undefined);
-          setDevToolsOpen(true);
-        }}
-        onToggleFocus={() => setFocusOpen((v) => !v)}
-        onSyncChrome={handleSyncChromeBookmarks}
         onToggleLang={() =>
           updateSettings({
             lang: settings.lang === "fa" ? "en" : "fa",
@@ -959,7 +949,7 @@ export function App() {
                     openBookmarkUrl(item.url, e.metaKey || e.ctrlKey);
                   }
                 }}
-                className="group relative flex w-20 flex-col items-center gap-1.5 select-none cursor-pointer"
+                className="group relative flex w-22 flex-col items-center gap-1.5 rounded-2xl p-1.5 select-none transition-all duration-200 hover:bg-white/8 active:scale-95 cursor-pointer"
               >
                 <div className="liquid-squircle relative flex h-14 w-14 items-center justify-center rounded-[18px] p-2">
                   {item.type === "folder" ? (
@@ -1007,7 +997,7 @@ export function App() {
                 </span>
 
                 {/* Full-title tooltip on hover */}
-                <div className="pointer-events-none absolute -top-2 left-1/2 z-30 hidden w-max max-w-[220px] -translate-x-1/2 -translate-y-full rounded-xl border border-white/20 bg-slate-950/92 px-2.5 py-1 text-center text-[11px] font-bold text-white opacity-0 shadow-xl backdrop-blur-xl transition-opacity group-hover:opacity-100 md:block">
+                <div className="pointer-events-none absolute -top-2 left-1/2 z-30 hidden w-max max-w-[220px] -translate-x-1/2 -translate-y-full translate-y-1 rounded-xl border border-white/20 bg-slate-950/92 px-2.5 py-1 text-center text-[11px] font-semibold text-white opacity-0 shadow-xl backdrop-blur-xl transition-all duration-150 group-hover:translate-y-0 group-hover:opacity-100 md:block">
                   {item.title}
                 </div>
               </div>
@@ -1093,11 +1083,6 @@ export function App() {
                             : settings.defaultAiId,
                       })
                     }
-                    onOpenPalette={() => setPaletteOpen(true)}
-                    onOpenDevTools={() => {
-                      setDevInitialTool(undefined);
-                      setDevToolsOpen(true);
-                    }}
                   />
                 </DraggableWidget>
               );
@@ -1151,6 +1136,15 @@ export function App() {
             );
           })}
 
+        {/* Subtle "Don't Make Me Think" Apps Drawer Discovery Cue */}
+        <button
+          type="button"
+          onClick={scrollToOverview}
+          className="fixed bottom-20 left-1/2 z-20 hidden -translate-x-1/2 select-none items-center gap-1.5 rounded-full px-3 py-1 text-[11px] font-medium text-glass-muted transition-all duration-200 hover:bg-white/10 hover:text-glass-primary md:inline-flex cursor-pointer"
+        >
+          <span>{loc.scrollForApps}</span>
+          <ChevronDown className="animate-gentle-bob h-3.5 w-3.5" />
+        </button>
       </section>
 
       {/* =========================================================
@@ -1383,10 +1377,6 @@ export function App() {
         onToggleActivity={() => setActivityDrawerOpen((v) => !v)}
         onToggleTree={() => setTreeDrawerOpen((v) => !v)}
         onToggleFocus={() => setFocusOpen((v) => !v)}
-        onOpenStudio={() => {
-          setStudioTab(undefined);
-          setStudioModalOpen(true);
-        }}
       />
 
       {/* Triple Calendar Floating Modal (opens cleanly from Dock or Date Pill) */}

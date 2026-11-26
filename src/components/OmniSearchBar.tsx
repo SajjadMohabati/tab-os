@@ -2,7 +2,6 @@ import { useMemo, useRef, useState } from "react";
 import {
   Check,
   ChevronDown,
-  Code2,
   Globe,
   Plus,
   Search,
@@ -30,8 +29,6 @@ interface OmniSearchBarProps {
   onSelectDefaultAi: (id: string) => void;
   onAddCustomEngine: (engine: SearchEngineItem) => void;
   onDeleteCustomEngine: (id: string) => void;
-  onOpenPalette: () => void;
-  onOpenDevTools: () => void;
 }
 
 export function OmniSearchBar({
@@ -43,8 +40,6 @@ export function OmniSearchBar({
   onSelectDefaultAi,
   onAddCustomEngine,
   onDeleteCustomEngine,
-  onOpenPalette,
-  onOpenDevTools,
 }: OmniSearchBarProps) {
   const t = getLocale(lang);
   const [query, setQuery] = useState("");
@@ -134,7 +129,7 @@ export function OmniSearchBar({
     <div className="flex w-full max-w-2xl flex-col items-center gap-3">
       {/* Main Liquid Glass Search & Ask-AI Pill */}
       <form onSubmit={handleSubmit} className="w-full">
-        <div className="liquid-glass flex items-center gap-1.5 rounded-full p-1.5 ps-2">
+        <div className="liquid-glass flex items-center gap-1.5 rounded-full p-1.5 ps-2 transition-all duration-200 focus-within:ring-2 focus-within:ring-white/30 focus-within:shadow-[0_0_38px_-10px_color-mix(in_srgb,var(--lg-accent)_45%,transparent)]">
           {/* Active Engine / AI Switcher Popover */}
           <Popover.Root open={pickerOpen} onOpenChange={setPickerOpen}>
             <Popover.Trigger asChild>
@@ -370,36 +365,23 @@ export function OmniSearchBar({
               </button>
             </div>
           ) : (
-            <div className="flex shrink-0 items-center gap-1.5">
-              <button
-                type="button"
-                onClick={onOpenPalette}
-                dir="ltr"
-                title={t.search.paletteTooltip}
-                className="liquid-pill hidden h-9 items-center justify-center rounded-full px-2.5 font-mono text-[11px] font-bold text-glass-muted hover:text-glass-primary cursor-pointer sm:inline-flex"
-              >
-                ⌘K
-              </button>
-              <button
-                type="button"
-                onClick={onOpenDevTools}
-                title={t.search.devTooltip}
-                className="liquid-pill inline-flex h-9 items-center gap-1.5 rounded-full px-3 text-xs font-bold text-glass-secondary hover:text-glass-primary cursor-pointer"
-              >
-                <Code2 className="h-3.5 w-3.5 accent-text" />
-                <span className="hidden sm:inline">{t.search.devBtn}</span>
-              </button>
-            </div>
+            <button
+              type="submit"
+              aria-label={isAiActive ? t.search.askBtn : t.search.searchBtn}
+              className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-glass-muted transition-colors hover:bg-white/12 hover:text-glass-primary cursor-pointer"
+            >
+              {isAiActive ? (
+                <Sparkles className="h-4 w-4 accent-text" />
+              ) : (
+                <Search className="h-4 w-4" />
+              )}
+            </button>
           )}
         </div>
       </form>
 
       {/* Direct Ask-AI Quick Pills with Real Brand Logos */}
       <div className="flex flex-wrap items-center justify-center gap-1.5">
-        <span className="inline-flex items-center gap-1 px-1.5 text-[11px] font-semibold text-glass-muted">
-          <Sparkles className="h-3 w-3 accent-text" />
-          {t.search.askDirectLabel}
-        </span>
         {quickAiPills.map((ai) => {
           const selected = activeEngine.id === ai.id;
           return (
@@ -416,7 +398,7 @@ export function OmniSearchBar({
                 }
               }}
               className={cn(
-                "liquid-pill inline-flex h-8 items-center gap-1.5 rounded-full px-2.5 text-[11px] font-bold transition-all cursor-pointer",
+                "liquid-pill inline-flex h-8 items-center gap-1.5 rounded-full px-2.5 text-[11px] font-semibold transition-all cursor-pointer",
                 selected
                   ? "bg-white/22 text-glass-primary ring-1 ring-white/45"
                   : "text-glass-secondary hover:text-glass-primary"

@@ -3,7 +3,7 @@
   "name": "TabOS",
   "short_name": "TabOS",
   "version": "3.0.0",
-  "description": "TabOS — محیط دسکتاپ واقعی با طراحی شیشه مایع (Liquid Glass) برای تب جدید کروم؛ شامل ویجت‌های قابل جابه‌جایی، داک پایین، کشوی اپ‌ها، پوشه‌بندی بی‌نهایت بوک‌مارک‌ها، تقویم سه‌گانه و ابزارهای کاربردی.",
+  "description": "TabOS — Apple Liquid Glass Desktop OS for Chrome New Tab with draggable widgets, macOS-style dock, infinite bookmark folders, triple calendar, and offline developer tools.",
   "chrome_url_overrides": {
     "newtab": "index.html"
   },

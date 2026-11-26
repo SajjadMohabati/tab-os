@@ -382,10 +382,10 @@ export function BookmarkWorkspace({
           })}
         </div>
 
-        {/* Clean Minimal Action Pills + Dedicated Bookmark Search */}
+        {/* Clean Minimal Action Bar: Instant Search + New Folder + Consolidated Manage Menu */}
         <div className="flex flex-wrap items-center gap-1.5">
           {/* Instant Bookmark & Folder Search Box */}
-          <div className="liquid-input relative flex h-10 w-full items-center rounded-full px-3 sm:w-52">
+          <div className="liquid-input relative flex h-10 w-full items-center rounded-full px-3 transition-all duration-150 focus-within:ring-2 focus-within:ring-white/30 sm:w-56">
             <Search className="h-3.5 w-3.5 shrink-0 text-glass-muted" />
             <input
               type="text"
@@ -405,39 +405,6 @@ export function BookmarkWorkspace({
             )}
           </div>
 
-          {onSyncChrome && (
-            <button
-              type="button"
-              onClick={onSyncChrome}
-              className="liquid-pill inline-flex min-h-10 items-center gap-1.5 rounded-full px-3.5 text-xs font-bold text-glass-primary cursor-pointer"
-            >
-              <RefreshCw
-                className={cn(
-                  "h-3.5 w-3.5 accent-text",
-                  isSyncing && "animate-spin"
-                )}
-              />
-              <span>{t.syncChrome}</span>
-            </button>
-          )}
-
-          {onRefreshAllIcons && (
-            <button
-              type="button"
-              onClick={onRefreshAllIcons}
-              title={t.refreshAllIcons}
-              className="liquid-pill inline-flex min-h-10 items-center gap-1.5 rounded-full px-3.5 text-xs font-semibold text-glass-primary cursor-pointer"
-            >
-              <Sparkles
-                className={cn(
-                  "h-3.5 w-3.5 text-emerald-400",
-                  Object.keys(refreshingIds).length > 0 && "animate-pulse"
-                )}
-              />
-              <span>{t.refreshAllIcons}</span>
-            </button>
-          )}
-
           <button
             type="button"
             onClick={onAddFolder}
@@ -447,14 +414,65 @@ export function BookmarkWorkspace({
             <span>{t.newFolder}</span>
           </button>
 
-          <button
-            type="button"
-            onClick={onOpenSmartImport}
-            className="liquid-pill inline-flex min-h-10 items-center gap-1.5 rounded-full px-3.5 text-xs font-semibold text-glass-primary cursor-pointer"
-          >
-            <Download className="h-3.5 w-3.5 accent-text" />
-            <span>{t.importSmart}</span>
-          </button>
+          {/* Consolidated Manage Menu: Sync Chrome, Refresh All Icons, Smart Import */}
+          <DropdownMenu.Root dir={lang === "fa" ? "rtl" : "ltr"}>
+            <DropdownMenu.Trigger asChild>
+              <button
+                type="button"
+                className="liquid-pill inline-flex min-h-10 items-center gap-1.5 rounded-full px-3.5 text-xs font-semibold text-glass-primary cursor-pointer"
+              >
+                <MoreHorizontal className="h-4 w-4 accent-text" />
+                <span>{t.manageTools}</span>
+              </button>
+            </DropdownMenu.Trigger>
+            <DropdownMenu.Portal>
+              <DropdownMenu.Content
+                sideOffset={6}
+                align="end"
+                className="liquid-glass-modal z-50 min-w-[200px] rounded-2xl p-1.5 text-xs font-medium text-glass-primary shadow-2xl"
+              >
+                {onSyncChrome && (
+                  <DropdownMenu.Item
+                    onSelect={onSyncChrome}
+                    className="flex min-h-9 items-center gap-2.5 rounded-xl px-3 py-1.5 outline-none hover:bg-white/12 cursor-pointer"
+                  >
+                    <RefreshCw
+                      className={cn(
+                        "h-3.5 w-3.5 accent-text",
+                        isSyncing && "animate-spin"
+                      )}
+                    />
+                    <span>{t.syncChrome}</span>
+                  </DropdownMenu.Item>
+                )}
+
+                {onRefreshAllIcons && (
+                  <DropdownMenu.Item
+                    onSelect={onRefreshAllIcons}
+                    className="flex min-h-9 items-center gap-2.5 rounded-xl px-3 py-1.5 outline-none hover:bg-white/12 cursor-pointer"
+                  >
+                    <Sparkles
+                      className={cn(
+                        "h-3.5 w-3.5 text-emerald-400",
+                        Object.keys(refreshingIds).length > 0 && "animate-pulse"
+                      )}
+                    />
+                    <span>{t.refreshAllIcons}</span>
+                  </DropdownMenu.Item>
+                )}
+
+                <DropdownMenu.Separator className="my-1 h-px bg-white/12" />
+
+                <DropdownMenu.Item
+                  onSelect={onOpenSmartImport}
+                  className="flex min-h-9 items-center gap-2.5 rounded-xl px-3 py-1.5 outline-none hover:bg-white/12 cursor-pointer"
+                >
+                  <Download className="h-3.5 w-3.5 accent-text" />
+                  <span>{t.importSmart}</span>
+                </DropdownMenu.Item>
+              </DropdownMenu.Content>
+            </DropdownMenu.Portal>
+          </DropdownMenu.Root>
         </div>
       </div>
 
