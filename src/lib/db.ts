@@ -207,6 +207,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   osMode: "single",
   workspaces: [],
   activeWorkspaceId: null,
+  desktopLocked: true,
 };
 
 export const INITIAL_SEED_NODES: BookmarkNode[] = [

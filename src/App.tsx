@@ -696,6 +696,19 @@ export function App() {
     refreshWorkspaceTabs();
   };
 
+  const isDesktopLocked = settings.desktopLocked ?? true;
+
+  const handleToggleDesktopLocked = () => {
+    const nextLocked = !isDesktopLocked;
+    updateSettings({ desktopLocked: nextLocked });
+    if (nextLocked) {
+      setEditDesktopMode(false);
+      showToast(loc.topbar.layoutLockedToast);
+    } else {
+      showToast(loc.topbar.layoutUnlockedToast);
+    }
+  };
+
   const handleSaveSingleBookmark = (data: {
     id?: string;
     title: string;
@@ -1079,6 +1092,7 @@ export function App() {
         lang={settings.lang}
         theme={settings.theme}
         editMode={editDesktopMode}
+        desktopLocked={isDesktopLocked}
         widgets={settings.widgets}
         osMode={settings.osMode || "single"}
         workspaces={settings.workspaces || []}
@@ -1094,7 +1108,16 @@ export function App() {
         onToggleCollapseGroup={handleToggleCollapseGroup}
         onCloseWorkspaceGroup={handleCloseWorkspaceGroup}
         onRefreshWorkspaceTabs={() => refreshWorkspaceTabs()}
-        onToggleEditMode={() => setEditDesktopMode((v) => !v)}
+        onToggleDesktopLocked={handleToggleDesktopLocked}
+        onToggleEditMode={() => {
+          setEditDesktopMode((v) => {
+            const next = !v;
+            if (next && isDesktopLocked) {
+              updateSettings({ desktopLocked: false });
+            }
+            return next;
+          });
+        }}
         onToggleWidget={handleToggleWidget}
         onResetWidgets={handleResetWidgets}
         onOpenCalendar={() => setCalendarOpen(true)}
@@ -1218,6 +1241,7 @@ export function App() {
                   widget={widget}
                   lang={settings.lang}
                   editMode={editDesktopMode}
+                  locked={isDesktopLocked}
                   onMove={handleMoveWidget}
                   onRemove={handleHideWidget}
                   onSettings={() => {
@@ -1234,10 +1258,14 @@ export function App() {
                       updateSettings({ clock24h: !settings.clock24h })
                     }
                     onOpenCalendar={() => setCalendarOpen(true)}
-                    onCustomizeClock={() => {
-                      setStudioTab("clock");
-                      setStudioModalOpen(true);
-                    }}
+                    onCustomizeClock={
+                      isDesktopLocked && !editDesktopMode
+                        ? undefined
+                        : () => {
+                            setStudioTab("clock");
+                            setStudioModalOpen(true);
+                          }
+                    }
                   />
                 </DraggableWidget>
               );
@@ -1260,6 +1288,7 @@ export function App() {
                   widget={widget}
                   lang={settings.lang}
                   editMode={editDesktopMode}
+                  locked={isDesktopLocked}
                   onMove={handleMoveWidget}
                   onRemove={handleHideWidget}
                   className={
@@ -1325,6 +1354,7 @@ export function App() {
                   widget={widget}
                   lang={settings.lang}
                   editMode={editDesktopMode}
+                  locked={isDesktopLocked}
                   onMove={handleMoveWidget}
                   onRemove={handleHideWidget}
                   className="md:w-[310px]"
@@ -1346,6 +1376,7 @@ export function App() {
                 widget={widget}
                 lang={settings.lang}
                 editMode={editDesktopMode}
+                locked={isDesktopLocked}
                 onMove={handleMoveWidget}
                 onRemove={handleHideWidget}
                 className="md:w-[320px]"

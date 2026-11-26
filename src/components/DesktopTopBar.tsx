@@ -5,6 +5,7 @@ import {
   Clock,
   Globe,
   History,
+  Lock,
   Moon,
   Move,
   Plus,
@@ -13,6 +14,7 @@ import {
   SlidersHorizontal,
   Sparkles,
   Sun,
+  Unlock,
 } from "lucide-react";
 import { Popover } from "radix-ui";
 import type {
@@ -36,6 +38,7 @@ interface DesktopTopBarProps {
   lang: "fa" | "en";
   theme: "dark" | "light";
   editMode: boolean;
+  desktopLocked: boolean;
   widgets: DesktopWidgetItem[];
   osMode: "single" | "workspace";
   workspaces: WorkspaceProfile[];
@@ -52,6 +55,7 @@ interface DesktopTopBarProps {
   onCloseWorkspaceGroup: () => void;
   onRefreshWorkspaceTabs: () => void;
   onToggleEditMode: () => void;
+  onToggleDesktopLocked: () => void;
   onToggleWidget: (type: DesktopWidgetType) => void;
   onResetWidgets: () => void;
   onOpenCalendar: () => void;
@@ -72,6 +76,7 @@ export function DesktopTopBar({
   lang,
   theme,
   editMode,
+  desktopLocked,
   widgets,
   osMode,
   workspaces,
@@ -88,6 +93,7 @@ export function DesktopTopBar({
   onCloseWorkspaceGroup,
   onRefreshWorkspaceTabs,
   onToggleEditMode,
+  onToggleDesktopLocked,
   onToggleWidget,
   onResetWidgets,
   onOpenCalendar,
@@ -230,6 +236,19 @@ export function DesktopTopBar({
 
               <button
                 type="button"
+                onClick={onToggleDesktopLocked}
+                className="hidden min-h-9 w-full items-center gap-2 rounded-xl px-2.5 text-xs font-semibold text-glass-secondary transition-colors hover:bg-white/10 hover:text-glass-primary md:flex cursor-pointer"
+              >
+                {desktopLocked ? (
+                  <Unlock className="h-3.5 w-3.5 text-amber-400" />
+                ) : (
+                  <Lock className="h-3.5 w-3.5 text-sky-400" />
+                )}
+                {desktopLocked ? tb.unlockLayout : tb.lockLayout}
+              </button>
+
+              <button
+                type="button"
                 onClick={onToggleEditMode}
                 className="hidden min-h-9 w-full items-center gap-2 rounded-xl px-2.5 text-xs font-semibold text-glass-secondary transition-colors hover:bg-white/10 hover:text-glass-primary md:flex cursor-pointer"
               >
@@ -273,6 +292,25 @@ export function DesktopTopBar({
 
       {/* End: Minimal System Tray (zero overlap with Bottom Dock) */}
       <div className="flex items-center gap-0.5 sm:gap-1">
+        <button
+          type="button"
+          onClick={onToggleDesktopLocked}
+          title={desktopLocked ? tb.unlockLayout : tb.lockLayout}
+          aria-label={desktopLocked ? tb.unlockLayout : tb.lockLayout}
+          className={cn(
+            "hidden h-8 w-8 items-center justify-center rounded-full transition-all duration-150 active:scale-90 md:flex cursor-pointer",
+            desktopLocked
+              ? "text-glass-muted hover:bg-black/6 hover:text-glass-primary dark:hover:bg-white/12"
+              : "bg-amber-500/15 text-amber-300 ring-1 ring-amber-400/35 hover:bg-amber-500/25"
+          )}
+        >
+          {desktopLocked ? (
+            <Lock className="h-3.5 w-3.5" />
+          ) : (
+            <Unlock className="h-3.5 w-3.5" />
+          )}
+        </button>
+
         <button
           type="button"
           onClick={onOpenPalette}

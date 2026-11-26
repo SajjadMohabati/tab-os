@@ -8,6 +8,7 @@ interface DraggableWidgetProps {
   widget: DesktopWidgetItem;
   lang: "fa" | "en";
   editMode: boolean;
+  locked?: boolean;
   onMove: (id: string, x: number, y: number) => void;
   onRemove: (id: string) => void;
   onSettings?: () => void;
@@ -26,6 +27,7 @@ export function DraggableWidget({
   widget,
   lang,
   editMode,
+  locked = false,
   onMove,
   onRemove,
   onSettings,
@@ -140,51 +142,53 @@ export function DraggableWidget({
           className
         )}
       >
-        {/* Floating Micro-Toolbar (Drag Handle + Widget Settings + Hide) */}
-        <div
-          className={cn(
-            "pointer-events-none absolute -top-9 left-1/2 z-30 hidden -translate-x-1/2 items-center gap-1 rounded-full border border-white/20 bg-slate-950/88 px-2 py-1 text-[10px] font-bold text-white shadow-xl backdrop-blur-xl transition-all duration-150 md:flex",
-            editMode || dragging
-              ? "pointer-events-auto translate-y-0 opacity-100"
-              : "translate-y-1 opacity-0 group-hover/widget:pointer-events-auto group-hover/widget:translate-y-0 group-hover/widget:opacity-100"
-          )}
-        >
-          <button
-            type="button"
-            onPointerDown={startDrag}
-            onPointerMove={onDragMove}
-            onPointerUp={endDrag}
-            onPointerCancel={endDrag}
-            title={tb.dragWidgetHint}
-            className="flex h-6 items-center gap-1 rounded-full px-2 text-white/85 transition-colors hover:bg-white/15 cursor-grab active:cursor-grabbing"
+        {/* Floating Micro-Toolbar — completely suppressed when Desktop Layout is Locked! */}
+        {(!locked || editMode) && (
+          <div
+            className={cn(
+              "pointer-events-none absolute -top-9 left-1/2 z-30 hidden -translate-x-1/2 items-center gap-1 rounded-full border border-white/20 bg-slate-950/88 px-2 py-1 text-[10px] font-bold text-white shadow-xl backdrop-blur-xl transition-all duration-150 md:flex",
+              editMode || dragging
+                ? "pointer-events-auto translate-y-0 opacity-100"
+                : "translate-y-1 opacity-0 group-hover/widget:pointer-events-auto group-hover/widget:translate-y-0 group-hover/widget:opacity-100"
+            )}
           >
-            <GripHorizontal className="h-3.5 w-3.5 accent-text" />
-            <span className="select-none">{tb.dragWidgetHint}</span>
-          </button>
-
-          {onSettings && (
             <button
               type="button"
-              data-widget-action="settings"
-              onClick={onSettings}
-              aria-label="Widget settings"
-              className="flex h-6 w-6 items-center justify-center rounded-full text-white/80 transition-colors hover:bg-white/15 cursor-pointer"
+              onPointerDown={startDrag}
+              onPointerMove={onDragMove}
+              onPointerUp={endDrag}
+              onPointerCancel={endDrag}
+              title={tb.dragWidgetHint}
+              className="flex h-6 items-center gap-1 rounded-full px-2 text-white/85 transition-colors hover:bg-white/15 cursor-grab active:cursor-grabbing"
             >
-              <SlidersHorizontal className="h-3 w-3" />
+              <GripHorizontal className="h-3.5 w-3.5 accent-text" />
+              <span className="select-none">{tb.dragWidgetHint}</span>
             </button>
-          )}
 
-          <button
-            type="button"
-            data-widget-action="remove"
-            onClick={() => onRemove(widget.id)}
-            title={tb.removeWidget}
-            aria-label={tb.removeWidget}
-            className="flex h-6 w-6 items-center justify-center rounded-full text-rose-300 transition-colors hover:bg-rose-500/25 cursor-pointer"
-          >
-            <X className="h-3 w-3" />
-          </button>
-        </div>
+            {onSettings && (
+              <button
+                type="button"
+                data-widget-action="settings"
+                onClick={onSettings}
+                aria-label="Widget settings"
+                className="flex h-6 w-6 items-center justify-center rounded-full text-white/80 transition-colors hover:bg-white/15 cursor-pointer"
+              >
+                <SlidersHorizontal className="h-3 w-3" />
+              </button>
+            )}
+
+            <button
+              type="button"
+              data-widget-action="remove"
+              onClick={() => onRemove(widget.id)}
+              title={tb.removeWidget}
+              aria-label={tb.removeWidget}
+              className="flex h-6 w-6 items-center justify-center rounded-full text-rose-300 transition-colors hover:bg-rose-500/25 cursor-pointer"
+            >
+              <X className="h-3 w-3" />
+            </button>
+          </div>
+        )}
 
         {children}
       </div>

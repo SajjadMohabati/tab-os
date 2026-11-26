@@ -195,6 +195,7 @@ export interface AppSettings {
   osMode?: "single" | "workspace";
   workspaces?: WorkspaceProfile[];
   activeWorkspaceId?: string | null;
+  desktopLocked?: boolean;
 }
 
 export interface BrowserHistoryItem {
