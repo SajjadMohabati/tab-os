@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="public/icons/logo.png" alt="TabOS Logo" width="120" />
+</p>
+
 # TabOS — محیط دسکتاپ شیشه مایع برای تب جدید کروم
 
 **TabOS** یک اکستنشن **Manifest V3** برای گوگل کروم است که صفحه تب جدید (`New Tab`) را به یک **محیط دسکتاپ واقعی (ترکیب macOS و Ubuntu GNOME)** با طراحی **Apple Liquid Glass** تبدیل می‌کند — مناسب برای همه کاربران و به‌ویژه برنامه‌نویس‌ها.

@@ -7,7 +7,6 @@ import {
   Command,
   Globe,
   History,
-  Layers,
   LayoutGrid,
   Moon,
   Move,
@@ -106,9 +105,13 @@ export function DesktopTopBar({
           type="button"
           onClick={onOpenPalette}
           title={loc.brandTooltip}
-          className="flex h-8 items-center gap-1.5 rounded-full px-2.5 font-bold text-glass-primary transition-colors hover:bg-white/12 cursor-pointer"
+          className="flex h-8 items-center gap-2 rounded-full px-2 font-bold text-glass-primary transition-colors hover:bg-white/12 cursor-pointer"
         >
-          <Layers className="h-3.5 w-3.5 accent-text" />
+          <img
+            src="./icons/icon48.png"
+            alt="TabOS"
+            className="h-5 w-5 rounded-[5px] shadow-sm"
+          />
           <span className="hidden sm:inline">{loc.appTitle}</span>
         </button>
 
