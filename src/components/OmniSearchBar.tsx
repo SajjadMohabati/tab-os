@@ -265,8 +265,9 @@ export function OmniSearchBar({
 
             <Popover.Portal>
               <Popover.Content
+                side="top"
                 sideOffset={10}
-                collisionPadding={24}
+                collisionPadding={16}
                 align="start"
                 onOpenAutoFocus={(e) => e.preventDefault()}
                 dir={lang === "fa" ? "rtl" : "ltr"}
