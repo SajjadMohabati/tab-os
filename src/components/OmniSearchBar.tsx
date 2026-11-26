@@ -170,7 +170,7 @@ export function OmniSearchBar({
                         setAddingCustom(false);
                       }}
                       className={cn(
-                        "min-h-9 rounded-xl text-[11px] font-bold transition-all cursor-pointer",
+                        "min-h-9 rounded-xl text-[11px] font-bold outline-none transition-all focus-visible:ring-1 focus-visible:ring-white/40 cursor-pointer",
                         pickerTab === tb.id && !addingCustom
                           ? "bg-white/22 text-glass-primary shadow-sm"
                           : "text-glass-muted hover:text-glass-primary"

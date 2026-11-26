@@ -23,7 +23,7 @@
   /* Light Mode (Crystal Dew) */
   --lg-surface-rgb: 255, 255, 255;
   --lg-surface-alpha: calc(0.42 + var(--lg-opacity) * 0.65);
-  --lg-modal-bg: rgba(248, 250, 255, 0.78);
+  --lg-modal-bg: rgba(248, 250, 255, 0.92);
   --text-primary: #0f172a;
   --text-secondary: rgba(15, 23, 42, 0.74);
   --text-muted: rgba(30, 41, 59, 0.56);
@@ -37,7 +37,7 @@
   /* Dark Mode (Apple Crystal Liquid Glass) */
   --lg-surface-rgb: 14, 18, 32;
   --lg-surface-alpha: var(--lg-opacity);
-  --lg-modal-bg: rgba(14, 18, 30, 0.72);
+  --lg-modal-bg: rgba(12, 16, 28, 0.88);
   --text-primary: rgba(255, 255, 255, 0.96);
   --text-secondary: rgba(241, 245, 249, 0.78);
   --text-muted: rgba(203, 213, 225, 0.56);
