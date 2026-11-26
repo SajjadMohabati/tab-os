@@ -3,6 +3,7 @@ import {
   Calendar,
   Check,
   Clock,
+  Gauge,
   Globe,
   History,
   Lock,
@@ -154,6 +155,7 @@ export const DesktopTopBar = memo(function DesktopTopBar({
     { type: "web-search", label: tb.widgetWebSearch, icon: Globe },
     { type: "calendar", label: tb.widgetCalendar, icon: Calendar },
     { type: "activity", label: tb.widgetActivity, icon: History },
+    { type: "speedtest", label: tb.widgetSpeedtest, icon: Gauge },
   ];
 
   const activeWsHex =

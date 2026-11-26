@@ -4,6 +4,7 @@ export type NativeAppId =
   | "calculator"
   | "notes"
   | "sticky-notes"
+  | "speedtest"
   | "devtools"
   | "calendar"
   | "history"
@@ -172,7 +173,8 @@ export type DesktopWidgetType =
   | "ai-search"
   | "web-search"
   | "calendar"
-  | "activity";
+  | "activity"
+  | "speedtest";
 
 export type WorkspaceColor =
   | "blue"

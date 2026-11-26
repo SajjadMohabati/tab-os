@@ -141,6 +141,16 @@ const StickyNotesApp = lazy(() =>
     default: m.StickyNotesApp,
   }))
 );
+const SpeedTestApp = lazy(() =>
+  import("./components/apps/SpeedTestApp").then((m) => ({
+    default: m.SpeedTestApp,
+  }))
+);
+const SpeedTestWidget = lazy(() =>
+  import("./components/SpeedTestWidget").then((m) => ({
+    default: m.SpeedTestWidget,
+  }))
+);
 
 // Lazy-loaded on-demand modals for instant New Tab cold-start
 const BookmarkModal = lazy(() =>
@@ -604,6 +614,7 @@ export function App() {
         calculator: { w: 320, h: 460 },
         notes: { w: 560, h: 420 },
         "sticky-notes": { w: 480, h: 420 },
+        speedtest: { w: 440, h: 520 },
         calendar: { w: 380, h: 480 },
         history: { w: 460, h: 520 },
         "folder-tree": { w: 360, h: 500 },
@@ -1971,6 +1982,28 @@ export function App() {
               );
             }
 
+            if (widget.type === "speedtest") {
+              return (
+                <DraggableWidget
+                  key={widget.id}
+                  widget={widget}
+                  lang={settings.lang}
+                  editMode={editDesktopMode}
+                  locked={isDesktopLocked}
+                  onMove={handleMoveWidget}
+                  onRemove={handleHideWidget}
+                  className="md:w-[270px]"
+                >
+                  <Suspense fallback={null}>
+                    <SpeedTestWidget
+                      lang={settings.lang}
+                      onOpenFullApp={() => handleOpenNativeApp("speedtest")}
+                    />
+                  </Suspense>
+                </DraggableWidget>
+              );
+            }
+
             return (
               <DraggableWidget
                 key={widget.id}
@@ -2580,6 +2613,8 @@ export function App() {
                 <NotesApp lang={settings.lang} />
               ) : win.nativeAppId === "sticky-notes" ? (
                 <StickyNotesApp lang={settings.lang} />
+              ) : win.nativeAppId === "speedtest" ? (
+                <SpeedTestApp lang={settings.lang} />
               ) : win.nativeAppId === "calendar" ? (
                 <div className="glass-scroll h-full overflow-y-auto p-3">
                   <TripleCalendarWidget

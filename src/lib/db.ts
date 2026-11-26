@@ -15,6 +15,7 @@ export const DEFAULT_WIDGETS: DesktopWidgetItem[] = [
   { id: "w_web_search", type: "web-search", enabled: false, x: 50, y: 68 },
   { id: "w_calendar", type: "calendar", enabled: false, x: 18, y: 46 },
   { id: "w_activity", type: "activity", enabled: false, x: 82, y: 46 },
+  { id: "w_speedtest", type: "speedtest", enabled: false, x: 18, y: 74 },
 ];
 
 const DB_NAME = "tab_os_db";

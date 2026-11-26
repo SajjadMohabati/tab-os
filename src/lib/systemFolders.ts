@@ -46,6 +46,16 @@ export const NATIVE_APPS: NativeAppDef[] = [
     defaultInDock: false,
   },
   {
+    id: "speedtest",
+    nodeId: "sys_app_speedtest",
+    titleEn: "Speed Test",
+    titleFa: "تست سرعت اینترنت",
+    accent: "#06b6d4",
+    gradient: "linear-gradient(180deg, #06b6d4 0%, #0284c7 100%)",
+    iconColor: "#ffffff",
+    defaultInDock: false,
+  },
+  {
     id: "devtools",
     nodeId: "sys_app_devtools",
     titleEn: "DevTools",
