@@ -1,0 +1,1645 @@
+import {
+  lazy,
+  Suspense,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
+import {
+  CheckCircle2,
+  Folder,
+  FolderPlus,
+  Image as ImageIcon,
+  LayoutGrid,
+  Move,
+  Plus,
+  RefreshCw,
+  SlidersHorizontal,
+  Sparkles,
+  X,
+} from "lucide-react";
+import { Dialog } from "radix-ui";
+import { AnimatePresence, motion } from "motion/react";
+import type {
+  AppSettings,
+  BackgroundItem,
+  BookmarkNode,
+  DesktopWidgetType,
+} from "./types";
+import {
+  BUILTIN_BACKGROUNDS,
+  DEFAULT_WIDGETS,
+  deleteCustomBackground,
+  getFastCachedSettings,
+  loadAppState,
+  putSingleNode,
+  saveAllNodes,
+  saveCustomBackground,
+  saveSettings,
+} from "./lib/db";
+import { openBookmarkUrl, syncWithChromeBookmarks } from "./lib/chromeBridge";
+import { fetchHighestQualityIcon } from "./lib/hdIconEngine";
+import type { DevToolId } from "./lib/devUtils";
+import { fmt, getLocale } from "./lib/i18n";
+import {
+  deriveTitleFromUrl,
+  formatDigits,
+  normalizeUrl,
+  uid,
+} from "./lib/utils";
+import { ActivityPanel } from "./components/ActivityPanel";
+import { BookmarkIcon } from "./components/BookmarkIcon";
+import { BookmarkWorkspace } from "./components/BookmarkWorkspace";
+import { ClockWidget } from "./components/ClockWidget";
+import { DesktopDock } from "./components/DesktopDock";
+import { DesktopTopBar } from "./components/DesktopTopBar";
+import { DraggableWidget } from "./components/DraggableWidget";
+import { FolderTreeSidebar } from "./components/FolderTreeSidebar";
+import { LiquidFilterSvg } from "./components/LiquidFilterSvg";
+import { LiveDevWallpaper } from "./components/LiveDevWallpaper";
+import { OmniSearchBar } from "./components/OmniSearchBar";
+import { TripleCalendarWidget } from "./components/TripleCalendarWidget";
+
+// Lazy-loaded on-demand modals for instant New Tab cold-start
+const BookmarkModal = lazy(() =>
+  import("./components/BookmarkModal").then((m) => ({
+    default: m.BookmarkModal,
+  }))
+);
+const CommandPalette = lazy(() =>
+  import("./components/CommandPalette").then((m) => ({
+    default: m.CommandPalette,
+  }))
+);
+const DevToolsModal = lazy(() =>
+  import("./components/devtools/DevToolsModal").then((m) => ({
+    default: m.DevToolsModal,
+  }))
+);
+const FocusIsland = lazy(() =>
+  import("./components/FocusIsland").then((m) => ({ default: m.FocusIsland }))
+);
+const MoveNodeModal = lazy(() =>
+  import("./components/MoveNodeModal").then((m) => ({
+    default: m.MoveNodeModal,
+  }))
+);
+const SmartImportModal = lazy(() =>
+  import("./components/SmartImportModal").then((m) => ({
+    default: m.SmartImportModal,
+  }))
+);
+const StudioModal = lazy(() =>
+  import("./components/StudioModal").then((m) => ({ default: m.StudioModal }))
+);
+
+export function App() {
+  const [nodes, setNodes] = useState<BookmarkNode[]>([]);
+  const [customBgs, setCustomBgs] = useState<BackgroundItem[]>([]);
+  const [settings, setSettings] = useState<AppSettings>(() =>
+    getFastCachedSettings()
+  );
+  const [hydrated, setHydrated] = useState(false);
+
+  const [currentFolderId, setCurrentFolderId] = useState<string | null>(null);
+  const [searchQuery, setSearchQuery] = useState("");
+  /** True OS GNOME Launchpad App Drawer Overlay state (no web-page scroll!) */
+  const [drawerOpen, setDrawerOpen] = useState(false);
+  /** Real Desktop Right-Click Context Menu position */
+  const [ctxMenu, setCtxMenu] = useState<{ x: number; y: number } | null>(null);
+
+  // Drawers & Modals
+  const [calendarOpen, setCalendarOpen] = useState(false);
+  const [activityDrawerOpen, setActivityDrawerOpen] = useState(false);
+  const [treeDrawerOpen, setTreeDrawerOpen] = useState(false);
+  const [devToolsOpen, setDevToolsOpen] = useState(false);
+  const [devInitialTool, setDevInitialTool] = useState<DevToolId | undefined>(
+    undefined
+  );
+  const [paletteOpen, setPaletteOpen] = useState(false);
+  const [focusOpen, setFocusOpen] = useState(false);
+  const [importModalOpen, setImportModalOpen] = useState(false);
+  const [studioModalOpen, setStudioModalOpen] = useState(false);
+  const [studioTab, setStudioTab] = useState<
+    "glass" | "clock" | "wallpapers" | "layout" | "data" | undefined
+  >(undefined);
+  const [editDesktopMode, setEditDesktopMode] = useState(false);
+  const [isSyncing, setIsSyncing] = useState(false);
+
+  const [bmModalOpen, setBmModalOpen] = useState(false);
+  const [bmModalMode, setBmModalMode] = useState<
+    "add-bookmark" | "add-folder" | "edit-node"
+  >("add-bookmark");
+  const [editingNode, setEditingNode] = useState<BookmarkNode | null>(null);
+  const [folderParentOverride, setFolderParentOverride] = useState<
+    string | null | undefined
+  >(undefined);
+  const [movingNode, setMovingNode] = useState<BookmarkNode | null>(null);
+
+  const [toastMessage, setToastMessage] = useState<string | null>(null);
+  const [refreshingIds, setRefreshingIds] = useState<Record<string, boolean>>(
+    {}
+  );
+
+  const queuedHdRef = useRef<Set<string>>(new Set());
+
+  const loc = getLocale(settings.lang);
+
+  const showToast = useCallback((msg: string) => {
+    setToastMessage(msg);
+    setTimeout(() => {
+      setToastMessage((curr) => (curr === msg ? null : curr));
+    }, 3200);
+  }, []);
+
+  useEffect(() => {
+    loadAppState().then((loaded) => {
+      setNodes(loaded.nodes);
+      setCustomBgs(loaded.customBackgrounds);
+      setSettings(loaded.settings);
+      setHydrated(true);
+    });
+  }, []);
+
+  // Sync HTML lang, dir, theme AND Live Apple Liquid Glass CSS Variables
+  useEffect(() => {
+    const root = document.documentElement;
+    root.lang = settings.lang;
+    root.dir = settings.lang === "fa" ? "rtl" : "ltr";
+    if (settings.theme === "dark") {
+      root.classList.add("dark");
+    } else {
+      root.classList.remove("dark");
+    }
+
+    root.style.setProperty("--lg-blur", `${settings.glass.blur}px`);
+    root.style.setProperty(
+      "--lg-opacity",
+      String(settings.glass.opacity / 100)
+    );
+    root.style.setProperty("--lg-sat", `${settings.glass.saturation}%`);
+    root.style.setProperty(
+      "--lg-glow",
+      String(settings.glass.borderGlow / 100)
+    );
+    root.style.setProperty(
+      "--lg-refraction",
+      String(settings.glass.refraction / 100)
+    );
+    root.style.setProperty("--lg-accent", settings.glass.accentColor);
+    document.title = "TabOS";
+  }, [settings]);
+
+  // Dismiss desktop context menu on click or Escape; Escape also closes App Drawer
+  useEffect(() => {
+    const onWindowClick = () => setCtxMenu(null);
+    const onEsc = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        setCtxMenu(null);
+        if (
+          drawerOpen &&
+          !bmModalOpen &&
+          !importModalOpen &&
+          !studioModalOpen &&
+          !devToolsOpen &&
+          !paletteOpen &&
+          !movingNode
+        ) {
+          setDrawerOpen(false);
+        }
+      }
+    };
+    window.addEventListener("click", onWindowClick);
+    window.addEventListener("keydown", onEsc);
+    return () => {
+      window.removeEventListener("click", onWindowClick);
+      window.removeEventListener("keydown", onEsc);
+    };
+  }, [
+    drawerOpen,
+    bmModalOpen,
+    importModalOpen,
+    studioModalOpen,
+    devToolsOpen,
+    paletteOpen,
+    movingNode,
+  ]);
+
+  // Global shortcuts (⌘K Command Palette, ⌘J DevTools) + Cursor Spotlight
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
+        e.preventDefault();
+        setPaletteOpen((v) => !v);
+      } else if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "j") {
+        e.preventDefault();
+        setDevToolsOpen((v) => !v);
+      }
+    };
+
+    let rafId = 0;
+    const onPointerMove = (e: PointerEvent) => {
+      if (rafId) return;
+      rafId = requestAnimationFrame(() => {
+        document.documentElement.style.setProperty("--mx", `${e.clientX}px`);
+        document.documentElement.style.setProperty("--my", `${e.clientY}px`);
+        rafId = 0;
+      });
+    };
+
+    window.addEventListener("keydown", onKeyDown);
+    window.addEventListener("pointermove", onPointerMove, { passive: true });
+    return () => {
+      window.removeEventListener("keydown", onKeyDown);
+      window.removeEventListener("pointermove", onPointerMove);
+      if (rafId) cancelAnimationFrame(rafId);
+    };
+  }, []);
+
+  const scrollToOverview = useCallback(() => {
+    setDrawerOpen(true);
+  }, []);
+
+  const scrollToDesktop = useCallback(() => {
+    setDrawerOpen(false);
+  }, []);
+
+  const persistNodes = useCallback((next: BookmarkNode[]) => {
+    setNodes(next);
+    saveAllNodes(next).catch(() => {});
+  }, []);
+
+  const updateSettings = useCallback((partial: Partial<AppSettings>) => {
+    setSettings((prev) => {
+      const next = { ...prev, ...partial };
+      saveSettings(next).catch(() => {});
+      return next;
+    });
+  }, []);
+
+  // Background HD Icon Downloader Queue (O(1) single-node IndexedDB upserts)
+  const triggerHdIconBatch = useCallback(
+    async (bookmarksToFetch: BookmarkNode[], force = false) => {
+      const pending = bookmarksToFetch.filter(
+        (b) =>
+          b.type === "bookmark" &&
+          b.url &&
+          (force || !b.iconDataUrl) &&
+          (force || !queuedHdRef.current.has(b.id))
+      );
+      if (pending.length === 0) return;
+
+      pending.forEach((b) => queuedHdRef.current.add(b.id));
+      const concurrency = 6;
+      let index = 0;
+
+      const worker = async () => {
+        while (index < pending.length) {
+          const item = pending[index++];
+          if (!item?.url) continue;
+          setRefreshingIds((prev) => ({ ...prev, [item.id]: true }));
+          const res = await fetchHighestQualityIcon(item.url);
+          setRefreshingIds((prev) => {
+            const copy = { ...prev };
+            delete copy[item.id];
+            return copy;
+          });
+          if (res.iconDataUrl) {
+            setNodes((curr) =>
+              curr.map((n) => {
+                if (n.id !== item.id) return n;
+                const updated = { ...n, iconDataUrl: res.iconDataUrl };
+                putSingleNode(updated).catch(() => {});
+                return updated;
+              })
+            );
+          }
+        }
+      };
+
+      await Promise.all(
+        Array.from({ length: Math.min(concurrency, pending.length) }, () =>
+          worker()
+        )
+      );
+    },
+    []
+  );
+
+  // Force re-download HD icons for ALL bookmarks at once
+  const handleRefreshAllIcons = useCallback(() => {
+    queuedHdRef.current.clear();
+    const allBms = nodes.filter((n) => n.type === "bookmark" && n.url);
+    if (allBms.length === 0) return;
+    triggerHdIconBatch(allBms, true);
+  }, [nodes, triggerHdIconBatch]);
+
+  useEffect(() => {
+    if (!hydrated) return;
+    const missing = nodes.filter((n) => n.type === "bookmark" && !n.iconDataUrl);
+    if (missing.length > 0) {
+      triggerHdIconBatch(missing);
+    }
+  }, [hydrated, nodes, triggerHdIconBatch]);
+
+  // 1-Click Exact Sync with Chrome Bookmarks Bar & Other Bookmarks
+  const handleSyncChromeBookmarks = useCallback(async () => {
+    if (isSyncing) return;
+    setIsSyncing(true);
+    try {
+      const res = await syncWithChromeBookmarks(nodes);
+      persistNodes(res.nodes);
+      setCurrentFolderId(null);
+      showToast(
+        fmt(loc.bookmarks.syncSuccess, {
+          count: formatDigits(res.syncedCount, settings.lang),
+        })
+      );
+      scrollToOverview();
+      triggerHdIconBatch(res.nodes.filter((n) => n.type === "bookmark"));
+    } finally {
+      setIsSyncing(false);
+    }
+  }, [
+    isSyncing,
+    nodes,
+    persistNodes,
+    showToast,
+    settings.lang,
+    scrollToOverview,
+    triggerHdIconBatch,
+  ]);
+
+  const handleRefreshSingleHdIcon = async (node: BookmarkNode) => {
+    if (!node.url) return;
+    setRefreshingIds((prev) => ({ ...prev, [node.id]: true }));
+    const res = await fetchHighestQualityIcon(node.url);
+    setRefreshingIds((prev) => {
+      const copy = { ...prev };
+      delete copy[node.id];
+      return copy;
+    });
+    if (res.iconDataUrl) {
+      setNodes((curr) =>
+        curr.map((n) => {
+          if (n.id !== node.id) return n;
+          const updated = {
+            ...n,
+            iconDataUrl: res.iconDataUrl,
+            fallbackPreset: undefined,
+          };
+          putSingleNode(updated).catch(() => {});
+          return updated;
+        })
+      );
+    }
+  };
+
+  const isDescendantOrSame = useCallback(
+    (draggedId: string, candidateTargetId: string | null): boolean => {
+      if (!candidateTargetId) return false;
+      if (draggedId === candidateTargetId) return true;
+      const byId = new Map(nodes.map((n) => [n.id, n]));
+      let cur = byId.get(candidateTargetId);
+      const visited = new Set<string>();
+      while (cur && !visited.has(cur.id)) {
+        visited.add(cur.id);
+        if (cur.parentId === draggedId) return true;
+        cur = cur.parentId ? byId.get(cur.parentId) : undefined;
+      }
+      return false;
+    },
+    [nodes]
+  );
+
+  const handleMoveIntoFolder = useCallback(
+    (draggedId: string, targetFolderId: string | null) => {
+      const dragged = nodes.find((n) => n.id === draggedId);
+      if (!dragged) return;
+      if (
+        dragged.type === "folder" &&
+        isDescendantOrSame(dragged.id, targetFolderId)
+      ) {
+        return;
+      }
+      const siblings = nodes.filter(
+        (n) => n.parentId === targetFolderId && n.id !== draggedId
+      );
+      const maxOrder = siblings.reduce((m, s) => Math.max(m, s.order), -1);
+      const next = nodes.map((n) =>
+        n.id === draggedId
+          ? { ...n, parentId: targetFolderId, order: maxOrder + 1 }
+          : n
+      );
+      persistNodes(next);
+    },
+    [nodes, isDescendantOrSame, persistNodes]
+  );
+
+  const handleReorderOrNest = useCallback(
+    (
+      draggedId: string,
+      targetId: string,
+      mode: "before" | "after" | "inside"
+    ) => {
+      if (draggedId === targetId) return;
+      const dragged = nodes.find((n) => n.id === draggedId);
+      const target = nodes.find((n) => n.id === targetId);
+      if (!dragged || !target) return;
+
+      if (mode === "inside" && target.type === "folder") {
+        handleMoveIntoFolder(draggedId, target.id);
+        return;
+      }
+
+      if (
+        dragged.type === "folder" &&
+        isDescendantOrSame(dragged.id, target.parentId)
+      ) {
+        return;
+      }
+
+      const newParentId = target.parentId;
+      const siblings = nodes
+        .filter((n) => n.parentId === newParentId && n.id !== draggedId)
+        .sort((a, b) => a.order - b.order);
+
+      const targetIdx = siblings.findIndex((s) => s.id === targetId);
+      const insertIdx = mode === "before" ? targetIdx : targetIdx + 1;
+      const reordered = [...siblings];
+      reordered.splice(Math.max(0, insertIdx), 0, {
+        ...dragged,
+        parentId: newParentId,
+      });
+
+      const orderMap = new Map<
+        string,
+        { order: number; parentId: string | null }
+      >();
+      reordered.forEach((item, idx) => {
+        orderMap.set(item.id, { order: idx, parentId: newParentId });
+      });
+
+      const next = nodes.map((n) => {
+        const upd = orderMap.get(n.id);
+        return upd ? { ...n, order: upd.order, parentId: upd.parentId } : n;
+      });
+      persistNodes(next);
+    },
+    [nodes, handleMoveIntoFolder, isDescendantOrSame, persistNodes]
+  );
+
+  const handleStepOrder = (node: BookmarkNode, direction: -1 | 1) => {
+    const siblings = nodes
+      .filter((n) => n.parentId === node.parentId)
+      .sort((a, b) => a.order - b.order);
+    const idx = siblings.findIndex((s) => s.id === node.id);
+    const swapIdx = idx + direction;
+    if (idx < 0 || swapIdx < 0 || swapIdx >= siblings.length) return;
+    const other = siblings[swapIdx];
+    const next = nodes.map((n) => {
+      if (n.id === node.id) return { ...n, order: other.order };
+      if (n.id === other.id) return { ...n, order: node.order };
+      return n;
+    });
+    persistNodes(next);
+  };
+
+  const handleSaveSingleBookmark = (data: {
+    id?: string;
+    title: string;
+    url: string;
+    parentId: string | null;
+    fallbackPreset?: string;
+  }) => {
+    if (data.id) {
+      const existing = nodes.find((n) => n.id === data.id);
+      const urlChanged = existing?.url !== data.url;
+      const next = nodes.map((n) =>
+        n.id === data.id
+          ? {
+              ...n,
+              title: data.title,
+              url: data.url,
+              parentId: data.parentId,
+              fallbackPreset: data.fallbackPreset,
+              iconDataUrl: urlChanged ? undefined : n.iconDataUrl,
+            }
+          : n
+      );
+      persistNodes(next);
+      if (urlChanged) {
+        const updated = next.find((n) => n.id === data.id);
+        if (updated) triggerHdIconBatch([updated]);
+      }
+      return;
+    }
+
+    const siblings = nodes.filter((n) => n.parentId === data.parentId);
+    const maxOrder = siblings.reduce((m, s) => Math.max(m, s.order), -1);
+    const created: BookmarkNode = {
+      id: uid("bm"),
+      parentId: data.parentId,
+      type: "bookmark",
+      title: data.title,
+      url: data.url,
+      order: maxOrder + 1,
+      fallbackPreset: data.fallbackPreset,
+      createdAt: Date.now(),
+    };
+    persistNodes([...nodes, created]);
+    triggerHdIconBatch([created]);
+  };
+
+  const handleImportNodes = (imported: BookmarkNode[]) => {
+    if (imported.length === 0) return;
+    persistNodes([...nodes, ...imported]);
+    showToast(loc.import.success);
+    scrollToOverview();
+    triggerHdIconBatch(imported.filter((i) => i.type === "bookmark"));
+  };
+
+  const handleImportBulkLinks = (
+    items: Array<{ title: string; url: string }>,
+    parentId: string | null
+  ) => {
+    const siblings = nodes.filter((n) => n.parentId === parentId);
+    let nextOrder = siblings.reduce((m, s) => Math.max(m, s.order), -1) + 1;
+    const created: BookmarkNode[] = items.map((it) => ({
+      id: uid("bm"),
+      parentId,
+      type: "bookmark",
+      title: it.title,
+      url: normalizeUrl(it.url),
+      order: nextOrder++,
+      createdAt: Date.now(),
+    }));
+    persistNodes([...nodes, ...created]);
+    showToast(loc.import.success);
+    scrollToOverview();
+    triggerHdIconBatch(created);
+  };
+
+  const handleSaveFolder = (data: {
+    id?: string;
+    title: string;
+    parentId: string | null;
+    accentColor: string;
+  }) => {
+    if (data.id) {
+      persistNodes(
+        nodes.map((n) =>
+          n.id === data.id
+            ? {
+                ...n,
+                title: data.title,
+                parentId: data.parentId,
+                accentColor: data.accentColor,
+              }
+            : n
+        )
+      );
+      return;
+    }
+    const siblings = nodes.filter((n) => n.parentId === data.parentId);
+    const maxOrder = siblings.reduce((m, s) => Math.max(m, s.order), -1);
+    persistNodes([
+      ...nodes,
+      {
+        id: uid("fld"),
+        parentId: data.parentId,
+        type: "folder",
+        title: data.title,
+        order: maxOrder + 1,
+        accentColor: data.accentColor,
+        createdAt: Date.now(),
+      },
+    ]);
+  };
+
+  const handleDeleteNode = (target: BookmarkNode) => {
+    const toRemove = new Set<string>();
+    const collect = (id: string) => {
+      toRemove.add(id);
+      nodes.filter((n) => n.parentId === id).forEach((c) => collect(c.id));
+    };
+    collect(target.id);
+    if (currentFolderId && toRemove.has(currentFolderId)) {
+      setCurrentFolderId(target.parentId);
+    }
+    persistNodes(nodes.filter((n) => !toRemove.has(n.id)));
+  };
+
+  const handleTogglePin = (target: BookmarkNode) => {
+    persistNodes(
+      nodes.map((n) =>
+        n.id === target.id ? { ...n, pinned: !n.pinned } : n
+      )
+    );
+  };
+
+  const handleToggleDesktop = (target: BookmarkNode) => {
+    persistNodes(
+      nodes.map((n) =>
+        n.id === target.id ? { ...n, onDesktop: !n.onDesktop } : n
+      )
+    );
+  };
+
+  const handleToggleWidget = (type: DesktopWidgetType) => {
+    const next = settings.widgets.map((w) =>
+      w.type === type ? { ...w, enabled: !w.enabled } : w
+    );
+    updateSettings({ widgets: next });
+  };
+
+  const handleMoveWidget = (id: string, x: number, y: number) => {
+    const next = settings.widgets.map((w) =>
+      w.id === id ? { ...w, x, y } : w
+    );
+    updateSettings({ widgets: next });
+  };
+
+  const handleHideWidget = (id: string) => {
+    const next = settings.widgets.map((w) =>
+      w.id === id ? { ...w, enabled: false } : w
+    );
+    updateSettings({ widgets: next });
+  };
+
+  const handleResetWidgets = () => {
+    updateSettings({ widgets: DEFAULT_WIDGETS });
+  };
+
+  const pinnedDockNodes = useMemo(
+    () => nodes.filter((n) => n.pinned).sort((a, b) => a.order - b.order),
+    [nodes]
+  );
+
+  const desktopShortcuts = useMemo(
+    () => nodes.filter((n) => n.onDesktop).sort((a, b) => a.order - b.order),
+    [nodes]
+  );
+
+  const handleExportJsonBackup = () => {
+    const blob = new Blob(
+      [JSON.stringify({ version: 2, exportedAt: Date.now(), nodes }, null, 2)],
+      { type: "application/json" }
+    );
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `tab-os-bookmarks-${new Date().toISOString().slice(0, 10)}.json`;
+    a.click();
+    URL.revokeObjectURL(url);
+  };
+
+  const handleAddCustomBg = (bg: BackgroundItem) => {
+    setCustomBgs((prev) => [bg, ...prev]);
+    saveCustomBackground(bg).catch(() => {});
+  };
+
+  const handleDeleteCustomBg = (id: string) => {
+    setCustomBgs((prev) => prev.filter((b) => b.id !== id));
+    deleteCustomBackground(id).catch(() => {});
+    if (settings.activeBgId === id) {
+      updateSettings({ activeBgId: BUILTIN_BACKGROUNDS[0].id });
+    }
+  };
+
+  const activeBackground = useMemo(() => {
+    const all = [...customBgs, ...BUILTIN_BACKGROUNDS];
+    const found = all.find((b) => b.id === settings.activeBgId);
+    return found || BUILTIN_BACKGROUNDS[0];
+  }, [customBgs, settings.activeBgId]);
+
+  const existingUrls = useMemo(
+    () =>
+      new Set(
+        nodes
+          .filter((n) => n.type === "bookmark" && n.url)
+          .map((n) => n.url as string)
+      ),
+    [nodes]
+  );
+
+  const activeRefreshingCount = Object.keys(refreshingIds).length;
+
+  // Smart Paste URL Anywhere (Cmd/Ctrl+V outside inputs adds bookmark immediately!)
+  useEffect(() => {
+    const onPaste = (e: ClipboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      if (
+        target &&
+        (target.tagName === "INPUT" ||
+          target.tagName === "TEXTAREA" ||
+          target.isContentEditable)
+      ) {
+        return;
+      }
+      if (
+        bmModalOpen ||
+        devToolsOpen ||
+        paletteOpen ||
+        importModalOpen ||
+        studioModalOpen
+      ) {
+        return;
+      }
+      const pasted = e.clipboardData?.getData("text")?.trim();
+      if (!pasted || !/^https?:\/\/\S+$/i.test(pasted)) return;
+      e.preventDefault();
+      const title = deriveTitleFromUrl(pasted);
+      const siblings = nodes.filter((n) => n.parentId === currentFolderId);
+      const maxOrder = siblings.reduce((m, s) => Math.max(m, s.order), -1);
+      const created: BookmarkNode = {
+        id: uid("bm"),
+        parentId: currentFolderId,
+        type: "bookmark",
+        title,
+        url: pasted,
+        order: maxOrder + 1,
+        createdAt: Date.now(),
+      };
+      persistNodes([...nodes, created]);
+      triggerHdIconBatch([created]);
+      showToast(fmt(loc.bookmarks.quickPasted, { title }));
+    };
+    window.addEventListener("paste", onPaste);
+    return () => window.removeEventListener("paste", onPaste);
+  }, [
+    bmModalOpen,
+    devToolsOpen,
+    paletteOpen,
+    importModalOpen,
+    studioModalOpen,
+    nodes,
+    currentFolderId,
+    persistNodes,
+    triggerHdIconBatch,
+    showToast,
+    settings.lang,
+  ]);
+
+  // Smooth GNOME Overview blur & dimming driven by drawerOpen
+  const isOverviewOpen = drawerOpen;
+  const dynamicBlurPx = Math.round(settings.bgBlur + (drawerOpen ? 28 : 0));
+  const dynamicDimAlpha = Math.min(
+    0.7,
+    (settings.bgDim + (drawerOpen ? 38 : 0)) / 100
+  );
+
+  const handleDesktopWheel = (e: React.WheelEvent<HTMLDivElement>) => {
+    if (
+      drawerOpen ||
+      bmModalOpen ||
+      importModalOpen ||
+      studioModalOpen ||
+      devToolsOpen ||
+      paletteOpen ||
+      calendarOpen ||
+      treeDrawerOpen ||
+      activityDrawerOpen
+    ) {
+      return;
+    }
+    // Scrolling down on the Desktop smoothly opens the GNOME App Drawer!
+    if (e.deltaY > 28) {
+      setDrawerOpen(true);
+    }
+  };
+
+  const handleDesktopContextMenu = (e: React.MouseEvent<HTMLDivElement>) => {
+    const target = e.target as HTMLElement;
+    if (
+      target.closest("button") ||
+      target.closest("input") ||
+      target.closest("textarea") ||
+      target.closest("[role='dialog']") ||
+      target.closest("[role='menu']")
+    ) {
+      return;
+    }
+    e.preventDefault();
+    const x = Math.min(e.clientX, window.innerWidth - 240);
+    const y = Math.min(e.clientY, window.innerHeight - 280);
+    setCtxMenu({ x: Math.max(12, x), y: Math.max(48, y) });
+  };
+
+  return (
+    <div
+      onWheel={handleDesktopWheel}
+      onContextMenu={handleDesktopContextMenu}
+      className="relative h-screen w-screen overflow-hidden select-none"
+    >
+      <LiquidFilterSvg />
+
+      {/* =========================================================
+          FIXED LIVE LIQUID SILK WALLPAPER (Blurs smoothly when App Drawer opens!)
+         ========================================================= */}
+      <div className="pointer-events-none fixed inset-0 -z-20 overflow-hidden">
+        <div
+          style={{
+            filter: dynamicBlurPx > 0 ? `blur(${dynamicBlurPx}px)` : undefined,
+            transform: `scale(${drawerOpen ? 1.05 : 1})`,
+            willChange: "filter, transform",
+          }}
+          className="h-full w-full transition-all duration-500 ease-[cubic-bezier(0.22,1,0.36,1)]"
+        >
+          {activeBackground.kind === "live" ? (
+            <LiveDevWallpaper
+              theme={settings.theme}
+              accentColor={settings.glass.accentColor}
+            />
+          ) : activeBackground.kind === "mesh" ? (
+            <div
+              style={{
+                background:
+                  settings.theme === "light" &&
+                  activeBackground.id === "mesh-dev-obsidian"
+                    ? BUILTIN_BACKGROUNDS[BUILTIN_BACKGROUNDS.length - 1].value
+                    : activeBackground.value,
+              }}
+              className="h-full w-full"
+            />
+          ) : (
+            <img
+              src={activeBackground.value}
+              alt="Wallpaper"
+              className="h-full w-full object-cover"
+            />
+          )}
+        </div>
+
+        {/* Dynamic Contrast Veil */}
+        <div
+          style={{
+            backgroundColor:
+              settings.theme === "dark"
+                ? `rgba(4, 7, 18, ${dynamicDimAlpha})`
+                : `rgba(255, 255, 255, ${Math.min(0.45, dynamicDimAlpha * 0.65)})`,
+          }}
+          className="absolute inset-0 transition-colors duration-500"
+        />
+      </div>
+
+      {/* Top OS Menu Bar (macOS / Ubuntu GNOME style) */}
+      <DesktopTopBar
+        lang={settings.lang}
+        theme={settings.theme}
+        isOverviewOpen={isOverviewOpen}
+        isSyncing={isSyncing}
+        editMode={editDesktopMode}
+        widgets={settings.widgets}
+        onToggleOverview={() =>
+          isOverviewOpen ? scrollToDesktop() : scrollToOverview()
+        }
+        onToggleEditMode={() => setEditDesktopMode((v) => !v)}
+        onToggleWidget={handleToggleWidget}
+        onResetWidgets={handleResetWidgets}
+        onOpenCalendar={() => setCalendarOpen(true)}
+        onOpenPalette={() => setPaletteOpen(true)}
+        onOpenDevTools={() => {
+          setDevInitialTool(undefined);
+          setDevToolsOpen(true);
+        }}
+        onToggleFocus={() => setFocusOpen((v) => !v)}
+        onSyncChrome={handleSyncChromeBookmarks}
+        onToggleLang={() =>
+          updateSettings({
+            lang: settings.lang === "fa" ? "en" : "fa",
+          })
+        }
+        onToggleTheme={() =>
+          updateSettings({
+            theme: settings.theme === "dark" ? "light" : "dark",
+          })
+        }
+        onOpenStudio={() => {
+          setStudioTab(undefined);
+          setStudioModalOpen(true);
+        }}
+      />
+
+      {/* Apple Dynamic Island Focus Timer */}
+      <Suspense fallback={null}>
+        {focusOpen && (
+          <FocusIsland
+            visible={focusOpen}
+            onClose={() => setFocusOpen(false)}
+            lang={settings.lang}
+          />
+        )}
+      </Suspense>
+
+      {/* =========================================================
+          STAGE 1: TRUE 100vh FREEFORM DESKTOP CANVAS
+         ========================================================= */}
+      <section
+        style={{
+          opacity: drawerOpen ? 0 : 1,
+          transform: drawerOpen ? "scale(0.94)" : "scale(1)",
+          pointerEvents: drawerOpen ? "none" : "auto",
+        }}
+        className="glass-scroll relative flex h-screen w-screen flex-col items-center justify-center gap-6 overflow-y-auto px-4 pb-24 pt-16 transition-all duration-400 ease-[cubic-bezier(0.22,1,0.36,1)] md:block md:overflow-hidden"
+      >
+        {/* Desktop Shortcuts Column (Bookmarks & Folders added to Desktop) */}
+        {desktopShortcuts.length > 0 && (
+          <div className="z-20 flex flex-wrap justify-center gap-3 md:absolute md:start-5 md:top-16 md:grid md:max-h-[72vh] md:grid-flow-col md:grid-rows-5 md:gap-4">
+            {desktopShortcuts.map((item) => (
+              <div
+                key={item.id}
+                onClick={(e) => {
+                  if (item.type === "folder") {
+                    setCurrentFolderId(item.id);
+                    scrollToOverview();
+                  } else if (item.url) {
+                    openBookmarkUrl(item.url, e.metaKey || e.ctrlKey);
+                  }
+                }}
+                className="group relative flex w-20 flex-col items-center gap-1.5 select-none cursor-pointer"
+              >
+                <div className="liquid-squircle relative flex h-14 w-14 items-center justify-center rounded-[18px] p-2">
+                  {item.type === "folder" ? (
+                    <div className="relative flex items-center justify-center">
+                      <Folder
+                        className="h-7 w-7"
+                        style={{
+                          color: item.accentColor || "var(--lg-accent)",
+                        }}
+                      />
+                      {item.specialVariant === "suggested" && (
+                        <Sparkles className="absolute -end-1.5 -top-1.5 h-3.5 w-3.5 text-emerald-300" />
+                      )}
+                    </div>
+                  ) : (
+                    <BookmarkIcon
+                      title={item.title}
+                      url={item.url}
+                      iconDataUrl={item.iconDataUrl}
+                      fallbackPreset={item.fallbackPreset}
+                      size="sm"
+                      className="h-full w-full rounded-[12px] border-0 bg-transparent p-0 shadow-none"
+                    />
+                  )}
+
+                  {editDesktopMode && (
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        handleToggleDesktop(item);
+                      }}
+                      className="absolute -end-1.5 -top-1.5 flex h-5 w-5 items-center justify-center rounded-full bg-rose-500 text-white shadow cursor-pointer"
+                    >
+                      <X className="h-3 w-3" />
+                    </button>
+                  )}
+                </div>
+
+                <span
+                  dir="auto"
+                  className="line-clamp-2 max-w-[84px] text-center text-[11px] font-semibold leading-tight text-glass-primary drop-shadow-[0_1px_4px_rgba(0,0,0,0.65)]"
+                >
+                  {item.title}
+                </span>
+
+                {/* Full-title tooltip on hover */}
+                <div className="pointer-events-none absolute -top-2 left-1/2 z-30 hidden w-max max-w-[220px] -translate-x-1/2 -translate-y-full rounded-xl border border-white/20 bg-slate-950/92 px-2.5 py-1 text-center text-[11px] font-bold text-white opacity-0 shadow-xl backdrop-blur-xl transition-opacity group-hover:opacity-100 md:block">
+                  {item.title}
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+
+        {/* Freeform Draggable Desktop Widgets */}
+        {settings.widgets
+          .filter((w) => w.enabled)
+          .map((widget) => {
+            if (widget.type === "clock") {
+              return (
+                <DraggableWidget
+                  key={widget.id}
+                  widget={widget}
+                  lang={settings.lang}
+                  editMode={editDesktopMode}
+                  onMove={handleMoveWidget}
+                  onRemove={handleHideWidget}
+                  onSettings={() => {
+                    setStudioTab("clock");
+                    setStudioModalOpen(true);
+                  }}
+                >
+                  <ClockWidget
+                    lang={settings.lang}
+                    clock24h={settings.clock24h}
+                    showSeconds={settings.showSeconds}
+                    clock={settings.clock}
+                    onToggle24h={() =>
+                      updateSettings({ clock24h: !settings.clock24h })
+                    }
+                    onOpenCalendar={() => setCalendarOpen(true)}
+                    onCustomizeClock={() => {
+                      setStudioTab("clock");
+                      setStudioModalOpen(true);
+                    }}
+                  />
+                </DraggableWidget>
+              );
+            }
+
+            if (widget.type === "search") {
+              return (
+                <DraggableWidget
+                  key={widget.id}
+                  widget={widget}
+                  lang={settings.lang}
+                  editMode={editDesktopMode}
+                  onMove={handleMoveWidget}
+                  onRemove={handleHideWidget}
+                  className="md:w-[min(92vw,660px)]"
+                >
+                  <OmniSearchBar
+                    lang={settings.lang}
+                    activeEngineId={settings.activeEngineId}
+                    defaultAiId={settings.defaultAiId}
+                    customEngines={settings.customEngines}
+                    onSelectEngine={(activeEngineId) =>
+                      updateSettings({ activeEngineId })
+                    }
+                    onSelectDefaultAi={(defaultAiId) =>
+                      updateSettings({ defaultAiId })
+                    }
+                    onAddCustomEngine={(eng) =>
+                      updateSettings({
+                        customEngines: [eng, ...settings.customEngines],
+                      })
+                    }
+                    onDeleteCustomEngine={(id) =>
+                      updateSettings({
+                        customEngines: settings.customEngines.filter(
+                          (e) => e.id !== id
+                        ),
+                        activeEngineId:
+                          settings.activeEngineId === id
+                            ? "eng_google"
+                            : settings.activeEngineId,
+                        defaultAiId:
+                          settings.defaultAiId === id
+                            ? "ai_chatgpt"
+                            : settings.defaultAiId,
+                      })
+                    }
+                    onOpenPalette={() => setPaletteOpen(true)}
+                    onOpenDevTools={() => {
+                      setDevInitialTool(undefined);
+                      setDevToolsOpen(true);
+                    }}
+                  />
+                </DraggableWidget>
+              );
+            }
+
+            if (widget.type === "calendar") {
+              return (
+                <DraggableWidget
+                  key={widget.id}
+                  widget={widget}
+                  lang={settings.lang}
+                  editMode={editDesktopMode}
+                  onMove={handleMoveWidget}
+                  onRemove={handleHideWidget}
+                  className="md:w-[310px]"
+                >
+                  <TripleCalendarWidget
+                    lang={settings.lang}
+                    calendarType={settings.calendarType}
+                    onChangeCalendarType={(calendarType) =>
+                      updateSettings({ calendarType })
+                    }
+                  />
+                </DraggableWidget>
+              );
+            }
+
+            return (
+              <DraggableWidget
+                key={widget.id}
+                widget={widget}
+                lang={settings.lang}
+                editMode={editDesktopMode}
+                onMove={handleMoveWidget}
+                onRemove={handleHideWidget}
+                className="md:w-[320px]"
+              >
+                <ActivityPanel
+                  lang={settings.lang}
+                  existingUrls={existingUrls}
+                  onQuickBookmark={(title, url) => {
+                    handleSaveSingleBookmark({
+                      title,
+                      url,
+                      parentId: currentFolderId,
+                    });
+                    showToast(loc.import.success);
+                  }}
+                />
+              </DraggableWidget>
+            );
+          })}
+
+      </section>
+
+      {/* =========================================================
+          STAGE 2: FULLSCREEN GNOME / macOS LAUNCHPAD APP DRAWER OVERLAY
+         ========================================================= */}
+      <AnimatePresence>
+        {drawerOpen && (
+          <motion.section
+            initial={{ opacity: 0, scale: 0.95, y: 18 }}
+            animate={{ opacity: 1, scale: 1, y: 0 }}
+            exit={{ opacity: 0, scale: 0.96, y: 14 }}
+            transition={{ duration: 0.28, ease: [0.22, 1, 0.36, 1] }}
+            onClick={(e) => {
+              if (e.target === e.currentTarget) setDrawerOpen(false);
+            }}
+            className="glass-scroll fixed inset-0 z-30 overflow-y-auto px-4 pb-28 pt-16 sm:px-8"
+          >
+            <div
+              onClick={(e) => e.stopPropagation()}
+              className="mx-auto max-w-5xl"
+            >
+              <div className="mb-4 flex items-center justify-between">
+                <h2 className="text-sm font-extrabold tracking-tight text-glass-primary sm:text-base">
+                  {loc.topbar.drawerTitle}
+                </h2>
+                <button
+                  type="button"
+                  onClick={() => setDrawerOpen(false)}
+                  aria-label={loc.common.close}
+                  className="liquid-pill flex h-9 w-9 items-center justify-center rounded-full text-glass-secondary hover:text-glass-primary cursor-pointer"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              </div>
+
+              <BookmarkWorkspace
+                nodes={nodes}
+                currentFolderId={currentFolderId}
+                searchQuery={searchQuery}
+                onSearchQueryChange={setSearchQuery}
+                lang={settings.lang}
+                layout={settings.layout}
+                refreshingIds={refreshingIds}
+                isSyncing={isSyncing}
+                onNavigateFolder={(id) => {
+                  setCurrentFolderId(id);
+                  setSearchQuery("");
+                }}
+                onAddBookmark={() => {
+                  setEditingNode(null);
+                  setFolderParentOverride(undefined);
+                  setBmModalMode("add-bookmark");
+                  setBmModalOpen(true);
+                }}
+                onAddFolder={() => {
+                  setEditingNode(null);
+                  setFolderParentOverride(undefined);
+                  setBmModalMode("add-folder");
+                  setBmModalOpen(true);
+                }}
+                onSyncChrome={handleSyncChromeBookmarks}
+                onRefreshAllIcons={handleRefreshAllIcons}
+                onOpenSmartImport={() => setImportModalOpen(true)}
+                onEditNode={(node) => {
+                  setEditingNode(node);
+                  setFolderParentOverride(undefined);
+                  setBmModalMode("edit-node");
+                  setBmModalOpen(true);
+                }}
+                onDeleteNode={handleDeleteNode}
+                onMoveNodeModal={(node) => setMovingNode(node)}
+                onTogglePin={handleTogglePin}
+                onToggleDesktop={handleToggleDesktop}
+                onRefreshHdIcon={handleRefreshSingleHdIcon}
+                onStepOrder={handleStepOrder}
+                onReorderOrNest={handleReorderOrNest}
+                onDropIntoFolder={handleMoveIntoFolder}
+              />
+
+              <p className="mt-8 text-center text-[11px] font-medium text-glass-muted">
+                {loc.topbar.closeDrawerHint}
+              </p>
+            </div>
+          </motion.section>
+        )}
+      </AnimatePresence>
+
+      {/* =========================================================
+          TRUE OS DESKTOP RIGHT-CLICK CONTEXT MENU
+         ========================================================= */}
+      <AnimatePresence>
+        {ctxMenu && (
+          <motion.div
+            initial={{ opacity: 0, scale: 0.92 }}
+            animate={{ opacity: 1, scale: 1 }}
+            exit={{ opacity: 0, scale: 0.94 }}
+            transition={{ duration: 0.14 }}
+            style={{ left: ctxMenu.x, top: ctxMenu.y }}
+            dir={settings.lang === "fa" ? "rtl" : "ltr"}
+            onClick={(e) => e.stopPropagation()}
+            className="liquid-glass-modal fixed z-50 w-56 rounded-[20px] p-1.5 text-xs font-semibold text-glass-primary shadow-2xl"
+          >
+            <button
+              type="button"
+              onClick={() => {
+                setCtxMenu(null);
+                setDrawerOpen(true);
+              }}
+              className="flex min-h-9 w-full items-center gap-2.5 rounded-xl px-3 hover:bg-white/14 cursor-pointer"
+            >
+              <LayoutGrid className="h-3.5 w-3.5 accent-text" />
+              <span>{loc.topbar.ctxOpenApps}</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                setCtxMenu(null);
+                setEditDesktopMode((v) => !v);
+              }}
+              className="flex min-h-9 w-full items-center gap-2.5 rounded-xl px-3 hover:bg-white/14 cursor-pointer"
+            >
+              <Move className="h-3.5 w-3.5 text-emerald-400" />
+              <span>
+                {editDesktopMode
+                  ? loc.topbar.doneEditing
+                  : loc.topbar.editDesktop}
+              </span>
+            </button>
+
+            <div className="my-1 h-px bg-white/12" />
+
+            <button
+              type="button"
+              onClick={() => {
+                setCtxMenu(null);
+                setEditingNode(null);
+                setFolderParentOverride(currentFolderId);
+                setBmModalMode("add-bookmark");
+                setBmModalOpen(true);
+              }}
+              className="flex min-h-9 w-full items-center gap-2.5 rounded-xl px-3 hover:bg-white/14 cursor-pointer"
+            >
+              <Plus className="h-3.5 w-3.5 text-sky-400" />
+              <span>{loc.topbar.ctxNewBookmark}</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                setCtxMenu(null);
+                setEditingNode(null);
+                setFolderParentOverride(currentFolderId);
+                setBmModalMode("add-folder");
+                setBmModalOpen(true);
+              }}
+              className="flex min-h-9 w-full items-center gap-2.5 rounded-xl px-3 hover:bg-white/14 cursor-pointer"
+            >
+              <FolderPlus className="h-3.5 w-3.5 text-violet-400" />
+              <span>{loc.topbar.ctxNewFolder}</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                setCtxMenu(null);
+                handleSyncChromeBookmarks();
+              }}
+              className="flex min-h-9 w-full items-center gap-2.5 rounded-xl px-3 hover:bg-white/14 cursor-pointer"
+            >
+              <RefreshCw className="h-3.5 w-3.5 text-cyan-400" />
+              <span>{loc.topbar.ctxSyncChrome}</span>
+            </button>
+
+            <div className="my-1 h-px bg-white/12" />
+
+            <button
+              type="button"
+              onClick={() => {
+                setCtxMenu(null);
+                setStudioTab("wallpapers");
+                setStudioModalOpen(true);
+              }}
+              className="flex min-h-9 w-full items-center gap-2.5 rounded-xl px-3 hover:bg-white/14 cursor-pointer"
+            >
+              <ImageIcon className="h-3.5 w-3.5 text-amber-300" />
+              <span>{loc.topbar.ctxChangeWallpaper}</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                setCtxMenu(null);
+                setStudioTab("glass");
+                setStudioModalOpen(true);
+              }}
+              className="flex min-h-9 w-full items-center gap-2.5 rounded-xl px-3 hover:bg-white/14 cursor-pointer"
+            >
+              <SlidersHorizontal className="h-3.5 w-3.5 accent-text" />
+              <span>{loc.topbar.ctxGlassStudio}</span>
+            </button>
+          </motion.div>
+        )}
+      </AnimatePresence>
+
+      {/* =========================================================
+          BOTTOM OS TASKBAR DOCK (Show Apps + Pinned Bookmarks + System Tools)
+         ========================================================= */}
+      <DesktopDock
+        lang={settings.lang}
+        pinnedBookmarks={pinnedDockNodes}
+        isOverviewOpen={isOverviewOpen}
+        calendarOpen={calendarOpen}
+        activityOpen={activityDrawerOpen}
+        treeOpen={treeDrawerOpen}
+        devToolsOpen={devToolsOpen}
+        focusOpen={focusOpen}
+        onToggleOverview={() =>
+          isOverviewOpen ? scrollToDesktop() : scrollToOverview()
+        }
+        onOpenFolderShortcut={(folderId) => {
+          setCurrentFolderId(folderId);
+          scrollToOverview();
+        }}
+        onToggleDevTools={() => {
+          setDevInitialTool(undefined);
+          setDevToolsOpen((v) => !v);
+        }}
+        onToggleCalendar={() => setCalendarOpen((v) => !v)}
+        onToggleActivity={() => setActivityDrawerOpen((v) => !v)}
+        onToggleTree={() => setTreeDrawerOpen((v) => !v)}
+        onToggleFocus={() => setFocusOpen((v) => !v)}
+        onOpenStudio={() => {
+          setStudioTab(undefined);
+          setStudioModalOpen(true);
+        }}
+      />
+
+      {/* Triple Calendar Floating Modal (opens cleanly from Dock or Date Pill) */}
+      <Dialog.Root open={calendarOpen} onOpenChange={setCalendarOpen}>
+        <Dialog.Portal>
+          <Dialog.Overlay className="fixed inset-0 z-40 bg-black/45 backdrop-blur-sm" />
+          <Dialog.Content
+            dir={settings.lang === "fa" ? "rtl" : "ltr"}
+            className="liquid-glass-modal fixed left-1/2 top-1/2 z-50 w-[calc(100vw-24px)] max-w-sm -translate-x-1/2 -translate-y-1/2 rounded-[30px] p-2 outline-none"
+          >
+            <Dialog.Title className="sr-only">{loc.calendar.title}</Dialog.Title>
+            <TripleCalendarWidget
+              lang={settings.lang}
+              calendarType={settings.calendarType}
+              onChangeCalendarType={(calendarType) =>
+                updateSettings({ calendarType })
+              }
+            />
+          </Dialog.Content>
+        </Dialog.Portal>
+      </Dialog.Root>
+
+      {/* Slide-over Liquid Glass Drawer: Infinite Folder Tree */}
+      <Dialog.Root open={treeDrawerOpen} onOpenChange={setTreeDrawerOpen}>
+        <Dialog.Portal>
+          <Dialog.Overlay className="fixed inset-0 z-40 bg-black/45 backdrop-blur-sm" />
+          <Dialog.Content
+            dir={settings.lang === "fa" ? "rtl" : "ltr"}
+            className="liquid-glass-modal fixed inset-y-4 start-4 z-50 flex w-[calc(100vw-32px)] max-w-xs flex-col rounded-[30px] p-4 outline-none"
+          >
+            <div className="mb-2 flex items-center justify-between px-1">
+              <Dialog.Title className="text-sm font-extrabold text-glass-primary">
+                {loc.bookmarks.folderTree}
+              </Dialog.Title>
+              <Dialog.Close asChild>
+                <button
+                  type="button"
+                  aria-label={loc.common.close}
+                  className="liquid-pill flex h-9 w-9 items-center justify-center rounded-full cursor-pointer"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              </Dialog.Close>
+            </div>
+            <div className="flex-1 overflow-y-auto">
+              <FolderTreeSidebar
+                nodes={nodes}
+                currentFolderId={currentFolderId}
+                lang={settings.lang}
+                embedded
+                onSelectFolder={(id) => {
+                  setCurrentFolderId(id);
+                  setSearchQuery("");
+                  setTreeDrawerOpen(false);
+                  scrollToOverview();
+                }}
+                onCreateSubfolder={(pid) => {
+                  setEditingNode(null);
+                  setFolderParentOverride(pid);
+                  setBmModalMode("add-folder");
+                  setBmModalOpen(true);
+                }}
+                onDropNodeIntoFolder={handleMoveIntoFolder}
+              />
+            </div>
+          </Dialog.Content>
+        </Dialog.Portal>
+      </Dialog.Root>
+
+      {/* Slide-over Liquid Glass Drawer: Tabs & History */}
+      <Dialog.Root
+        open={activityDrawerOpen}
+        onOpenChange={setActivityDrawerOpen}
+      >
+        <Dialog.Portal>
+          <Dialog.Overlay className="fixed inset-0 z-40 bg-black/45 backdrop-blur-sm" />
+          <Dialog.Content
+            dir={settings.lang === "fa" ? "rtl" : "ltr"}
+            className="liquid-glass-modal fixed inset-y-4 start-4 z-50 flex w-[calc(100vw-32px)] max-w-sm flex-col rounded-[30px] p-4 outline-none"
+          >
+            <div className="mb-2 flex items-center justify-between px-1">
+              <Dialog.Title className="text-sm font-extrabold text-glass-primary">
+                {loc.activity.title}
+              </Dialog.Title>
+              <Dialog.Close asChild>
+                <button
+                  type="button"
+                  aria-label={loc.common.close}
+                  className="liquid-pill flex h-9 w-9 items-center justify-center rounded-full cursor-pointer"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              </Dialog.Close>
+            </div>
+            <div className="flex-1 overflow-y-auto">
+              <ActivityPanel
+                lang={settings.lang}
+                existingUrls={existingUrls}
+                embedded
+                onQuickBookmark={(title, url) => {
+                  handleSaveSingleBookmark({
+                    title,
+                    url,
+                    parentId: currentFolderId,
+                  });
+                  showToast(loc.import.success);
+                }}
+              />
+            </div>
+          </Dialog.Content>
+        </Dialog.Portal>
+      </Dialog.Root>
+
+      {/* Subtle Floating Toast */}
+      <AnimatePresence>
+        {(toastMessage || activeRefreshingCount > 0) && (
+          <motion.div
+            initial={{ opacity: 0, y: 20, scale: 0.92 }}
+            animate={{ opacity: 1, y: 0, scale: 1 }}
+            exit={{ opacity: 0, y: 14, scale: 0.94 }}
+            transition={{ type: "spring", stiffness: 420, damping: 28 }}
+            className="liquid-glass fixed bottom-22 left-1/2 z-40 flex -translate-x-1/2 items-center gap-2 rounded-full px-4 py-2 text-xs font-bold text-glass-primary"
+          >
+            {toastMessage ? (
+              <>
+                <CheckCircle2 className="h-4 w-4 text-emerald-400" />
+                <span>{toastMessage}</span>
+              </>
+            ) : (
+              <>
+                <RefreshCw className="h-3.5 w-3.5 animate-spin accent-text" />
+                <span>
+                  {loc.bookmarks.fetchingHdIcons} (
+                  {formatDigits(activeRefreshingCount, settings.lang)})
+                </span>
+              </>
+            )}
+          </motion.div>
+        )}
+      </AnimatePresence>
+
+      {/* Lazy-Loaded On-Demand Modals */}
+      <Suspense fallback={null}>
+        {bmModalOpen && (
+          <BookmarkModal
+            open={bmModalOpen}
+            onOpenChange={setBmModalOpen}
+            mode={bmModalMode}
+            editingNode={editingNode}
+            currentFolderId={
+              folderParentOverride !== undefined
+                ? folderParentOverride
+                : currentFolderId
+            }
+            nodes={nodes}
+            lang={settings.lang}
+            onSaveSingleBookmark={handleSaveSingleBookmark}
+            onSaveFolder={handleSaveFolder}
+          />
+        )}
+
+        {importModalOpen && (
+          <SmartImportModal
+            open={importModalOpen}
+            onOpenChange={setImportModalOpen}
+            nodes={nodes}
+            currentFolderId={currentFolderId}
+            lang={settings.lang}
+            onImportNodes={handleImportNodes}
+            onImportBulkLinks={handleImportBulkLinks}
+          />
+        )}
+
+        {studioModalOpen && (
+          <StudioModal
+            open={studioModalOpen}
+            onOpenChange={(open) => {
+              setStudioModalOpen(open);
+              if (!open) setStudioTab(undefined);
+            }}
+            initialTab={studioTab}
+            settings={settings}
+            customBackgrounds={customBgs}
+            onUpdateSettings={updateSettings}
+            onAddCustomBackground={handleAddCustomBg}
+            onDeleteCustomBackground={handleDeleteCustomBg}
+            onExportJsonBackup={handleExportJsonBackup}
+          />
+        )}
+
+        {movingNode && (
+          <MoveNodeModal
+            open={Boolean(movingNode)}
+            onOpenChange={(open) => {
+              if (!open) setMovingNode(null);
+            }}
+            movingNode={movingNode}
+            nodes={nodes}
+            lang={settings.lang}
+            onConfirmMove={handleMoveIntoFolder}
+          />
+        )}
+
+        {devToolsOpen && (
+          <DevToolsModal
+            open={devToolsOpen}
+            onOpenChange={setDevToolsOpen}
+            lang={settings.lang}
+            initialTool={devInitialTool}
+          />
+        )}
+
+        {paletteOpen && (
+          <CommandPalette
+            open={paletteOpen}
+            onOpenChange={setPaletteOpen}
+            nodes={nodes}
+            lang={settings.lang}
+            theme={settings.theme}
+            onNavigateFolder={(id) => {
+              setCurrentFolderId(id);
+              setSearchQuery("");
+              scrollToOverview();
+            }}
+            onOpenDevTool={(toolId) => {
+              setDevInitialTool(toolId);
+              setDevToolsOpen(true);
+            }}
+            onToggleTheme={() =>
+              updateSettings({
+                theme: settings.theme === "dark" ? "light" : "dark",
+              })
+            }
+            onStartFocus={() => setFocusOpen(true)}
+            onOpenStudio={() => setStudioModalOpen(true)}
+            onOpenImport={() => setImportModalOpen(true)}
+            onAddBookmark={() => {
+              setEditingNode(null);
+              setFolderParentOverride(undefined);
+              setBmModalMode("add-bookmark");
+              setBmModalOpen(true);
+            }}
+            onAddFolder={() => {
+              setEditingNode(null);
+              setFolderParentOverride(undefined);
+              setBmModalMode("add-folder");
+              setBmModalOpen(true);
+            }}
+          />
+        )}
+      </Suspense>
+    </div>
+  );
+}
+
+export default App;

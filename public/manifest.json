@@ -1,0 +1,33 @@
+{
+  "manifest_version": 3,
+  "name": "TabOS",
+  "short_name": "TabOS",
+  "version": "3.0.0",
+  "description": "TabOS — محیط دسکتاپ واقعی با طراحی شیشه مایع (Liquid Glass) برای تب جدید کروم؛ شامل ویجت‌های قابل جابه‌جایی، داک پایین، کشوی اپ‌ها، پوشه‌بندی بی‌نهایت بوک‌مارک‌ها، تقویم سه‌گانه و ابزارهای کاربردی.",
+  "chrome_url_overrides": {
+    "newtab": "index.html"
+  },
+  "background": {
+    "service_worker": "background.js"
+  },
+  "icons": {
+    "16": "icons/icon16.png",
+    "48": "icons/icon48.png",
+    "128": "icons/icon128.png"
+  },
+  "content_security_policy": {
+    "extension_pages": "script-src 'self'; object-src 'none';"
+  },
+  "permissions": [
+    "bookmarks",
+    "history",
+    "sessions",
+    "tabs",
+    "storage",
+    "unlimitedStorage",
+    "favicon"
+  ],
+  "host_permissions": [
+    "<all_urls>"
+  ]
+}

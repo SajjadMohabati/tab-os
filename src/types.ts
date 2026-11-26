@@ -1,0 +1,185 @@
+export type NodeType = "folder" | "bookmark";
+
+export interface BookmarkNode {
+  id: string;
+  parentId: string | null;
+  type: NodeType;
+  title: string;
+  url?: string;
+  order: number;
+  /** Pinned directly to the bottom OS Dock */
+  pinned?: boolean;
+  /** Shown as a shortcut icon on the Desktop canvas */
+  onDesktop?: boolean;
+  /** High-resolution cached icon (DataURL or crisp URL) */
+  iconDataUrl?: string;
+  /** Curated default preset ID used when no HD icon is available or overridden */
+  fallbackPreset?: string;
+  /** Optional custom tint color for folders */
+  accentColor?: string;
+  /** Special visual styling for curated suggested folder or Other Bookmarks */
+  specialVariant?: "suggested" | "other-bookmarks";
+  createdAt: number;
+}
+
+export interface BackgroundItem {
+  id: string;
+  nameFa: string;
+  nameEn: string;
+  kind: "live" | "mesh" | "image";
+  value: string;
+  isCustom?: boolean;
+  createdAt: number;
+}
+
+export type GlassPresetId =
+  | "crystal"
+  | "frosted"
+  | "obsidian"
+  | "prism"
+  | "custom";
+
+export interface LiquidGlassConfig {
+  preset: GlassPresetId;
+  /** Backdrop blur in px (4..48) */
+  blur: number;
+  /** Surface tint opacity in % (4..55) */
+  opacity: number;
+  /** Backdrop saturation in % (110..260) */
+  saturation: number;
+  /** Specular Fresnel rim glow in % (10..100) */
+  borderGlow: number;
+  /** Chromatic / refraction intensity in % (0..100) */
+  refraction: number;
+  /** Harmonious accent color hex */
+  accentColor: string;
+}
+
+export type LayoutMode = "zen" | "balanced" | "bookmarks-max";
+
+export interface LayoutConfig {
+  mode: LayoutMode;
+  showClock: boolean;
+  showCalendar: boolean;
+  showSearch: boolean;
+  showActivityWidget: boolean;
+  bookmarkStyle: "squircle" | "card";
+  iconSize: "sm" | "md" | "lg";
+}
+
+export type SearchEngineCategory = "ai" | "global" | "iranian";
+
+export interface SearchEngineItem {
+  id: string;
+  name: string;
+  nameFa?: string;
+  category: SearchEngineCategory;
+  /** URL template where %s is replaced with encoded query */
+  urlTemplate: string;
+  /** Short crisp glyph or abbreviation shown in the glass badge */
+  badge: string;
+  color: string;
+  isCustom?: boolean;
+}
+
+export type ClockFontId =
+  | "vazirmatn"
+  | "sf-rounded"
+  | "sf-thin"
+  | "serif-editorial"
+  | "mono-code";
+
+export type ClockStyleId =
+  | "flip-glass"
+  | "liquid-glass"
+  | "neon-terminal"
+  | "ring-orbital"
+  | "analog"
+  | "stacked";
+
+export type ClockColorTheme =
+  | "crystal"
+  | "aurora"
+  | "prism"
+  | "chrome"
+  | "accent"
+  | "custom";
+
+export type DateBarStyle = "pill" | "minimal" | "split";
+
+export interface ClockConfig {
+  font: ClockFontId;
+  style: ClockStyleId;
+  colorTheme: ClockColorTheme;
+  customColor: string;
+  /** Font scale in px (56..148) */
+  fontSize: number;
+  /** Letter spacing in px (-6..12) */
+  letterSpacing: number;
+  /** Glow intensity (0..100) */
+  glow: number;
+  weight: "light" | "semibold" | "extrabold";
+  persianDigits: boolean;
+  dateStyle: DateBarStyle;
+  showJalali: boolean;
+  showHijri: boolean;
+  showGregorian: boolean;
+  showDayProgress: boolean;
+  showGreeting: boolean;
+  customGreeting: string;
+}
+
+export type DesktopWidgetType = "clock" | "search" | "calendar" | "activity";
+
+export interface DesktopWidgetItem {
+  id: string;
+  type: DesktopWidgetType;
+  enabled: boolean;
+  /** Position in % of desktop viewport (0..100) */
+  x: number;
+  y: number;
+}
+
+export interface AppSettings {
+  lang: "fa" | "en";
+  theme: "dark" | "light";
+  calendarType: "jalali" | "gregorian" | "hijri";
+  clock24h: boolean;
+  showSeconds: boolean;
+  clock: ClockConfig;
+  widgets: DesktopWidgetItem[];
+  activeBgId: string;
+  bgBlur: number;
+  bgDim: number;
+  activeEngineId: string;
+  defaultAiId: string;
+  customEngines: SearchEngineItem[];
+  glass: LiquidGlassConfig;
+  layout: LayoutConfig;
+}
+
+export interface BrowserHistoryItem {
+  id: string;
+  title: string;
+  url: string;
+  lastVisitTime: number;
+  visitCount?: number;
+}
+
+export interface RecentTabItem {
+  id: string;
+  sessionId?: string;
+  tabId?: number;
+  title: string;
+  url: string;
+  status: "open" | "closed";
+  timestamp: number;
+  favIconUrl?: string;
+}
+
+export interface ChromeRootFolderPreview {
+  id: string;
+  title: string;
+  itemCount: number;
+  rawNode: unknown;
+}
