@@ -1013,6 +1013,46 @@ export function App() {
     [nodes, pinnedDockNodes, persistNodes]
   );
 
+  const handlePinToDockById = useCallback(
+    (nodeId: string, beforeTargetId?: string) => {
+      const target = nodes.find((n) => n.id === nodeId);
+      if (!target) return;
+      const ordered = pinnedDockNodes.filter((n) => n.id !== nodeId);
+      if (beforeTargetId) {
+        const idx = ordered.findIndex((n) => n.id === beforeTargetId);
+        if (idx >= 0) {
+          ordered.splice(idx, 0, target);
+        } else {
+          ordered.push(target);
+        }
+      } else {
+        ordered.push(target);
+      }
+      const dockOrderMap = new Map<string, number>();
+      ordered.forEach((item, idx) => dockOrderMap.set(item.id, idx));
+      const next = nodes.map((n) => {
+        if (n.id === nodeId) {
+          return { ...n, pinned: true, dockOrder: dockOrderMap.get(n.id) };
+        }
+        return dockOrderMap.has(n.id)
+          ? { ...n, dockOrder: dockOrderMap.get(n.id) }
+          : n;
+      });
+      persistNodes(next);
+    },
+    [nodes, pinnedDockNodes, persistNodes]
+  );
+
+  const handleUnpinFromDockById = useCallback(
+    (nodeId: string) => {
+      const next = nodes.map((n) =>
+        n.id === nodeId ? { ...n, pinned: false } : n
+      );
+      persistNodes(next);
+    },
+    [nodes, persistNodes]
+  );
+
   const desktopShortcuts = useMemo(
     () => nodes.filter((n) => n.onDesktop).sort((a, b) => a.order - b.order),
     [nodes]
@@ -1312,6 +1352,11 @@ export function App() {
             {desktopShortcuts.map((item) => (
               <div
                 key={item.id}
+                draggable
+                onDragStart={(e) => {
+                  e.dataTransfer.effectAllowed = "move";
+                  e.dataTransfer.setData("text/plain", item.id);
+                }}
                 onClick={(e) => {
                   if (item.type === "folder") {
                     setCurrentFolderId(item.id);
@@ -1778,6 +1823,8 @@ export function App() {
           scrollToOverview();
         }}
         onReorderPinned={handleReorderPinnedDock}
+        onPinToDock={handlePinToDockById}
+        onUnpinFromDock={handleUnpinFromDockById}
         onToggleDevTools={() => {
           setDevInitialTool(undefined);
           setDevToolsOpen((v) => !v);

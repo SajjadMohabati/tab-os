@@ -38,6 +38,8 @@ interface DesktopDockProps {
   onToggleOverview: () => void;
   onOpenFolderShortcut: (folderId: string) => void;
   onReorderPinned: (draggedId: string, targetId: string) => void;
+  onPinToDock: (nodeId: string, beforeTargetId?: string) => void;
+  onUnpinFromDock: (nodeId: string) => void;
   onToggleDevTools: () => void;
   onToggleCalendar: () => void;
   onToggleActivity: () => void;
@@ -58,10 +60,11 @@ interface DockTileWrapperProps {
   isDragOver?: boolean;
   onClick: (e: React.MouseEvent<HTMLButtonElement>) => void;
   onDragStart?: (e: React.DragEvent<HTMLDivElement>) => void;
+  onDrag?: (e: React.DragEvent<HTMLDivElement>) => void;
   onDragOver?: (e: React.DragEvent<HTMLDivElement>) => void;
   onDragLeave?: () => void;
   onDrop?: (e: React.DragEvent<HTMLDivElement>) => void;
-  onDragEnd?: () => void;
+  onDragEnd?: (e: React.DragEvent<HTMLDivElement>) => void;
   children: React.ReactNode;
 }
 
@@ -77,6 +80,7 @@ function DockTile({
   isDragOver,
   onClick,
   onDragStart,
+  onDrag,
   onDragOver,
   onDragLeave,
   onDrop,
@@ -103,6 +107,7 @@ function DockTile({
       ref={ref}
       draggable={draggable}
       onDragStart={onDragStart}
+      onDrag={onDrag}
       onDragOver={onDragOver}
       onDragLeave={onDragLeave}
       onDrop={onDrop}
@@ -250,6 +255,8 @@ export function DesktopDock({
   onToggleOverview,
   onOpenFolderShortcut,
   onReorderPinned,
+  onPinToDock,
+  onUnpinFromDock,
   onToggleDevTools,
   onToggleCalendar,
   onToggleActivity,
@@ -258,8 +265,11 @@ export function DesktopDock({
 }: DesktopDockProps) {
   const t = getLocale(lang);
   const mouseX = useMotionValue(Infinity);
+  const navRef = useRef<HTMLElement>(null);
   const [draggedId, setDraggedId] = useState<string | null>(null);
   const [dragOverId, setDragOverId] = useState<string | null>(null);
+  const [externalDragOver, setExternalDragOver] = useState(false);
+  const [dragOutHint, setDragOutHint] = useState(false);
 
   // Cohesive first-party macOS App Icon tiles for core TabOS tools
   const systemApps = [
@@ -310,113 +320,183 @@ export function DesktopDock({
     },
   ];
 
+  const pinnedIdSet = new Set(pinnedBookmarks.map((b) => b.id));
+
   return (
     <motion.nav
+      ref={navRef}
       aria-label={t.dock.ariaLabel}
       initial={{ opacity: 0, y: 24, scale: 0.96 }}
       animate={{ opacity: 1, y: 0, scale: 1 }}
       transition={{ duration: 0.52, ease: [0.16, 1, 0.3, 1] }}
       onMouseMove={(e) => mouseX.set(e.clientX)}
       onMouseLeave={() => mouseX.set(Infinity)}
-      className="liquid-glass fixed bottom-3 left-1/2 z-40 flex h-[66px] max-w-[calc(100vw-16px)] -translate-x-1/2 select-none items-end gap-2 overflow-x-auto rounded-[24px] px-3 pt-2 pb-0.5 sm:overflow-visible"
+      onDragOver={(e) => {
+        e.preventDefault();
+        e.dataTransfer.dropEffect = "move";
+        if (!draggedId) {
+          setExternalDragOver(true);
+        }
+      }}
+      onDragLeave={(e) => {
+        if (!navRef.current?.contains(e.relatedTarget as Node | null)) {
+          setExternalDragOver(false);
+        }
+      }}
+      onDrop={(e) => {
+        e.preventDefault();
+        const droppedId = draggedId || e.dataTransfer.getData("text/plain");
+        setExternalDragOver(false);
+        setDragOutHint(false);
+        if (droppedId && !pinnedIdSet.has(droppedId)) {
+          onPinToDock(droppedId);
+        }
+        setDraggedId(null);
+        setDragOverId(null);
+      }}
+      className="fixed bottom-3 left-1/2 z-40 flex h-[66px] max-w-[calc(100vw-16px)] -translate-x-1/2 select-none items-end px-3 pt-2 pb-0.5"
     >
-      {/* Launchpad / App Drawer Tile */}
-      <DockTile
-        mouseX={mouseX}
-        label={isOverviewOpen ? t.dock.backToDesktop : t.dock.showApps}
-        active={isOverviewOpen}
-        onClick={onToggleOverview}
-      >
-        <div
-          style={{
-            background: "linear-gradient(180deg, #1e293b 0%, #0b1120 100%)",
-          }}
-          className="flex h-full w-full items-center justify-center"
-        >
-          <LayoutGrid className="h-[52%] w-[52%] text-sky-400 drop-shadow-[0_0_8px_rgba(56,189,248,0.55)]" />
-        </div>
-      </DockTile>
+      {/* Glass Dock Shelf sits strictly BEHIND icons (z-0) so magnified tiles rise cleanly in front of the top rim! */}
+      <div
+        aria-hidden
+        className={cn(
+          "liquid-glass pointer-events-none absolute inset-0 z-0 rounded-[24px] transition-shadow duration-250",
+          externalDragOver && "ring-2 ring-sky-400/80 shadow-[0_0_28px_rgba(56,189,248,0.4)]"
+        )}
+      />
 
-      {/* Pinned Bookmarks / Apps (Drag & Drop Reorderable + Uniform Smart-Backdrop Tiles) */}
-      {pinnedBookmarks.length > 0 && (
-        <>
-          <div className="mb-3.5 h-7 w-px shrink-0 bg-white/16" />
-          {pinnedBookmarks.slice(0, 12).map((node) => (
-            <DockTile
-              key={node.id}
-              mouseX={mouseX}
-              label={node.title}
-              draggable
-              isDragOver={dragOverId === node.id && draggedId !== node.id}
-              onDragStart={(e) => {
-                setDraggedId(node.id);
-                e.dataTransfer.effectAllowed = "move";
-                e.dataTransfer.setData("text/plain", node.id);
-                mouseX.set(Infinity);
-              }}
-              onDragOver={(e) => {
-                e.preventDefault();
-                e.dataTransfer.dropEffect = "move";
-                if (draggedId && draggedId !== node.id) {
-                  setDragOverId(node.id);
-                }
-              }}
-              onDragLeave={() => {
-                if (dragOverId === node.id) setDragOverId(null);
-              }}
-              onDrop={(e) => {
-                e.preventDefault();
-                const sourceId =
-                  draggedId || e.dataTransfer.getData("text/plain");
-                if (sourceId && sourceId !== node.id) {
-                  onReorderPinned(sourceId, node.id);
-                }
-                setDraggedId(null);
-                setDragOverId(null);
-              }}
-              onDragEnd={() => {
-                setDraggedId(null);
-                setDragOverId(null);
-              }}
-              onClick={(e) => {
-                if (node.type === "folder") {
-                  onOpenFolderShortcut(node.id);
-                } else if (node.url) {
-                  openBookmarkUrl(node.url, e.metaKey || e.ctrlKey);
-                }
-              }}
-            >
-              <UniformDockBookmarkIcon node={node} />
-            </DockTile>
-          ))}
-        </>
+      {/* macOS-style Drag-Out-To-Remove floating hint */}
+      {dragOutHint && (
+        <div className="pointer-events-none absolute -top-12 left-1/2 z-50 -translate-x-1/2 whitespace-nowrap rounded-full border border-rose-400/40 bg-rose-950/90 px-3 py-1 text-[11px] font-bold text-rose-200 shadow-xl backdrop-blur-md">
+          {t.bookmarks.unpin}
+        </div>
       )}
 
-      <div className="mb-3.5 h-7 w-px shrink-0 bg-white/16" />
-
-      {/* Core OS System Tools (Uniform macOS App Tiles) */}
-      {systemApps.map((item) => {
-        const Icon = item.icon;
-        return (
-          <DockTile
-            key={item.id}
-            mouseX={mouseX}
-            label={item.label}
-            active={item.active}
-            onClick={item.onClick}
+      {/* Dock Icons Layer (z-10, always above glass rim!) */}
+      <div className="relative z-10 flex items-end gap-2 overflow-x-auto sm:overflow-visible">
+        {/* Launchpad / App Drawer Tile */}
+        <DockTile
+          mouseX={mouseX}
+          label={isOverviewOpen ? t.dock.backToDesktop : t.dock.showApps}
+          active={isOverviewOpen}
+          onClick={onToggleOverview}
+        >
+          <div
+            style={{
+              background: "linear-gradient(180deg, #1e293b 0%, #0b1120 100%)",
+            }}
+            className="flex h-full w-full items-center justify-center"
           >
-            <div
-              style={{ background: item.tileBg }}
-              className="flex h-full w-full items-center justify-center"
+            <LayoutGrid className="h-[52%] w-[52%] text-sky-400 drop-shadow-[0_0_8px_rgba(56,189,248,0.55)]" />
+          </div>
+        </DockTile>
+
+        {/* Pinned Bookmarks / Apps (Drag to Reorder, Drag Out to Remove, Drop onto Dock to Add!) */}
+        {pinnedBookmarks.length > 0 && (
+          <>
+            <div className="mb-3.5 h-7 w-px shrink-0 bg-white/16" />
+            {pinnedBookmarks.slice(0, 12).map((node) => (
+              <DockTile
+                key={node.id}
+                mouseX={mouseX}
+                label={node.title}
+                draggable
+                isDragOver={dragOverId === node.id && draggedId !== node.id}
+                onDragStart={(e) => {
+                  setDraggedId(node.id);
+                  e.dataTransfer.effectAllowed = "move";
+                  e.dataTransfer.setData("text/plain", node.id);
+                  mouseX.set(Infinity);
+                }}
+                onDrag={(e) => {
+                  const rect = navRef.current?.getBoundingClientRect();
+                  if (rect && e.clientY > 0) {
+                    setDragOutHint(e.clientY < rect.top - 48);
+                  }
+                }}
+                onDragOver={(e) => {
+                  e.preventDefault();
+                  e.stopPropagation();
+                  e.dataTransfer.dropEffect = "move";
+                  if (draggedId !== node.id) {
+                    setDragOverId(node.id);
+                  }
+                }}
+                onDragLeave={() => {
+                  if (dragOverId === node.id) setDragOverId(null);
+                }}
+                onDrop={(e) => {
+                  e.preventDefault();
+                  e.stopPropagation();
+                  const sourceId =
+                    draggedId || e.dataTransfer.getData("text/plain");
+                  if (sourceId && sourceId !== node.id) {
+                    if (pinnedIdSet.has(sourceId)) {
+                      onReorderPinned(sourceId, node.id);
+                    } else {
+                      onPinToDock(sourceId, node.id);
+                    }
+                  }
+                  setDraggedId(null);
+                  setDragOverId(null);
+                  setExternalDragOver(false);
+                  setDragOutHint(false);
+                }}
+                onDragEnd={(e) => {
+                  const rect = navRef.current?.getBoundingClientRect();
+                  const clientY = e.clientY;
+                  // Dragged far above the dock -> unpin/remove just like macOS Dock!
+                  if (
+                    rect &&
+                    clientY > 0 &&
+                    clientY < rect.top - 48
+                  ) {
+                    onUnpinFromDock(node.id);
+                  }
+                  setDraggedId(null);
+                  setDragOverId(null);
+                  setDragOutHint(false);
+                }}
+                onClick={(e) => {
+                  if (node.type === "folder") {
+                    onOpenFolderShortcut(node.id);
+                  } else if (node.url) {
+                    openBookmarkUrl(node.url, e.metaKey || e.ctrlKey);
+                  }
+                }}
+              >
+                <UniformDockBookmarkIcon node={node} />
+              </DockTile>
+            ))}
+          </>
+        )}
+
+        <div className="mb-3.5 h-7 w-px shrink-0 bg-white/16" />
+
+        {/* Core OS System Tools (Uniform macOS App Tiles) */}
+        {systemApps.map((item) => {
+          const Icon = item.icon;
+          return (
+            <DockTile
+              key={item.id}
+              mouseX={mouseX}
+              label={item.label}
+              active={item.active}
+              onClick={item.onClick}
             >
-              <Icon
-                style={{ color: item.iconColor }}
-                className="h-[52%] w-[52%] drop-shadow-xs"
-              />
-            </div>
-          </DockTile>
-        );
-      })}
+              <div
+                style={{ background: item.tileBg }}
+                className="flex h-full w-full items-center justify-center"
+              >
+                <Icon
+                  style={{ color: item.iconColor }}
+                  className="h-[52%] w-[52%] drop-shadow-xs"
+                />
+              </div>
+            </DockTile>
+          );
+        })}
+      </div>
     </motion.nav>
   );
 }
