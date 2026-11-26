@@ -63,10 +63,10 @@ export function BookmarkIcon({
   }, [iconDataUrl]);
 
   const sizeClasses = {
-    xs: "h-5 w-5 rounded-md",
-    sm: "h-9 w-9 rounded-xl",
-    md: "h-12 w-12 rounded-2xl",
-    lg: "h-14 w-14 rounded-[18px]",
+    xs: "h-5 w-5",
+    sm: "h-9 w-9",
+    md: "h-12 w-12",
+    lg: "h-14 w-14",
   }[size];
 
   const glyphSize = {
@@ -79,35 +79,38 @@ export function BookmarkIcon({
   const preset = resolveSmartPreset(url, fallbackPreset);
   const IconComp = ICON_MAP[preset.iconName] || Globe;
 
-  // Use downloaded HD icon if available and not explicitly overridden by user custom preset
+  // Use downloaded HD icon if available — show in its natural unclipped shape by default
+  // (user can dial in corner radius 0%..50% anytime in Settings → Layout)
   const showImage = Boolean(iconDataUrl) && !imgFailed;
 
   if (showImage) {
     return (
       <div
+        style={{ borderRadius: "var(--icon-radius, 0%)" }}
         className={cn(
-          "relative flex shrink-0 items-center justify-center overflow-hidden border border-white/30 bg-white/15 p-1.5 shadow-[inset_0_1px_1px_rgba(255,255,255,0.55),0_6px_16px_rgba(0,0,0,0.22)] backdrop-blur-md",
+          "relative flex shrink-0 items-center justify-center overflow-hidden",
           sizeClasses,
           className
         )}
       >
-        <div className="pointer-events-none absolute inset-0 bg-gradient-to-br from-white/30 via-transparent to-transparent" />
         <img
           src={iconDataUrl}
           alt={title}
           loading="lazy"
           onError={() => setImgFailed(true)}
-          className="relative z-10 h-full w-full rounded-[inherit] object-contain drop-shadow-sm"
+          style={{ borderRadius: "var(--icon-radius, 0%)" }}
+          className="h-full w-full object-contain drop-shadow-[0_2px_6px_rgba(0,0,0,0.35)]"
         />
       </div>
     );
   }
 
-  // Gorgeous jewel-like Liquid Glass Default Icon
+  // Jewel-like Liquid Glass fallback icon (when site has no favicon)
   return (
     <div
       style={{
         background: preset.gradient,
+        borderRadius: "max(var(--icon-radius, 0%), 10px)",
         boxShadow: `0 8px 20px -4px ${preset.glow}, inset 0 1.5px 1px rgba(255,255,255,0.65), inset 0 -1.5px 2px rgba(0,0,0,0.25)`,
       }}
       className={cn(

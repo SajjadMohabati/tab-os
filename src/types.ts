@@ -65,6 +65,8 @@ export interface LayoutConfig {
   showActivityWidget: boolean;
   bookmarkStyle: "squircle" | "card";
   iconSize: "sm" | "md" | "lg";
+  /** Icon corner radius in % (0 = original unclipped shape, 50 = circle) */
+  iconRadius?: number;
 }
 
 export type SearchEngineCategory = "ai" | "global" | "iranian";

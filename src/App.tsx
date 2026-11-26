@@ -190,6 +190,10 @@ export function App() {
       String(settings.glass.refraction / 100)
     );
     root.style.setProperty("--lg-accent", settings.glass.accentColor);
+    root.style.setProperty(
+      "--icon-radius",
+      `${settings.layout.iconRadius ?? 0}%`
+    );
     document.title = "TabOS";
   }, [settings]);
 
@@ -971,7 +975,7 @@ export function App() {
                       iconDataUrl={item.iconDataUrl}
                       fallbackPreset={item.fallbackPreset}
                       size="sm"
-                      className="h-full w-full rounded-[12px] border-0 bg-transparent p-0 shadow-none"
+                      className="h-full w-full border-0 bg-transparent p-0 shadow-none"
                     />
                   )}
 

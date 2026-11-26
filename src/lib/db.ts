@@ -202,6 +202,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
     showActivityWidget: false,
     bookmarkStyle: "squircle",
     iconSize: "md",
+    iconRadius: 0,
   },
 };
 

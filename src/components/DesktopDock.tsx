@@ -156,7 +156,7 @@ export function DesktopDock({
                 iconDataUrl={node.iconDataUrl}
                 fallbackPreset={node.fallbackPreset}
                 size="sm"
-                className="h-10 w-10 rounded-[14px]"
+                className="h-9 w-9"
               />
               <span className="pointer-events-none absolute -top-10 left-1/2 hidden max-w-[200px] -translate-x-1/2 translate-y-1.5 truncate rounded-xl border border-white/20 bg-slate-950/92 px-2.5 py-1 text-[10px] font-semibold text-white opacity-0 shadow-xl backdrop-blur-md transition-all duration-150 group-hover:translate-y-0 group-hover:opacity-100 sm:block">
                 {node.title}

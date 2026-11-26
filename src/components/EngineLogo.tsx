@@ -57,9 +57,10 @@ export function EngineLogo({
         loading="eager"
         decoding="async"
         onError={() => setFailed(true)}
+        style={{ borderRadius: "var(--icon-radius, 0%)" }}
         className={cn(
           dim,
-          "shrink-0 rounded-[6px] object-contain select-none",
+          "shrink-0 object-contain select-none",
           className
         )}
       />

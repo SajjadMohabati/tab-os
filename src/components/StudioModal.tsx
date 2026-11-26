@@ -929,6 +929,52 @@ export function StudioModal({
                         ))}
                       </div>
                     </div>
+
+                    {/* Icon Corner Radius Control (0% = Original Unclipped Shape → 50% = Circle) */}
+                    <div>
+                      <div className="mb-2 flex items-center justify-between text-xs font-bold text-glass-secondary">
+                        <span>{t.iconRadiusLabel}</span>
+                        <span className="font-mono text-[11px] text-glass-muted">
+                          {settings.layout.iconRadius ?? 0}%
+                        </span>
+                      </div>
+                      <input
+                        type="range"
+                        min={0}
+                        max={50}
+                        step={2}
+                        value={settings.layout.iconRadius ?? 0}
+                        onChange={(e) =>
+                          updateLayout({ iconRadius: Number(e.target.value) })
+                        }
+                        className="mb-2.5 h-1.5 w-full cursor-pointer accent-sky-400"
+                      />
+                      <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-4">
+                        {(
+                          [
+                            { val: 0, label: t.radiusNone },
+                            { val: 18, label: t.radiusSoft },
+                            { val: 30, label: t.radiusSquircle },
+                            { val: 50, label: t.radiusCircle },
+                          ] as const
+                        ).map((preset) => (
+                          <button
+                            key={preset.val}
+                            type="button"
+                            onClick={() =>
+                              updateLayout({ iconRadius: preset.val })
+                            }
+                            className={cn(
+                              "liquid-pill min-h-9 rounded-xl px-2 text-[11px] font-bold cursor-pointer",
+                              (settings.layout.iconRadius ?? 0) === preset.val &&
+                                "bg-white/22 ring-1 ring-white"
+                            )}
+                          >
+                            {preset.label}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
                   </div>
 
                   {/* Individual Widget Toggles */}
