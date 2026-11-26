@@ -9,8 +9,8 @@ import type {
 } from "../types";
 
 export const DEFAULT_WIDGETS: DesktopWidgetItem[] = [
-  { id: "w_clock", type: "clock", enabled: true, x: 50, y: 34 },
-  { id: "w_search", type: "search", enabled: true, x: 50, y: 60 },
+  { id: "w_clock", type: "clock", enabled: true, x: 50, y: 38 },
+  { id: "w_search", type: "search", enabled: true, x: 50, y: 58 },
   { id: "w_ai_search", type: "ai-search", enabled: false, x: 50, y: 54 },
   { id: "w_web_search", type: "web-search", enabled: false, x: 50, y: 68 },
   { id: "w_calendar", type: "calendar", enabled: false, x: 18, y: 46 },
@@ -169,7 +169,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
     style: "liquid-glass",
     colorTheme: "crystal",
     customColor: "#38bdf8",
-    fontSize: 96,
+    fontSize: 144,
     letterSpacing: -2,
     glow: 36,
     weight: "extrabold",
@@ -204,12 +204,12 @@ export const DEFAULT_SETTINGS: AppSettings = {
     showActivityWidget: false,
     bookmarkStyle: "squircle",
     iconSize: "md",
-    iconRadius: 0,
+    iconRadius: 18,
   },
   dock: {
-    iconSize: 44,
+    iconSize: 36,
     magnification: true,
-    magnificationScale: 1.5,
+    magnificationScale: 1.8,
     showLabels: true,
     pinnedSystemApps: ["devtools", "calendar", "history", "folder-tree", "focus"],
   },

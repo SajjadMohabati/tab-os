@@ -183,9 +183,9 @@ export function StudioModal({
   };
 
   const dockCfg: DockConfig = settings.dock || {
-    iconSize: 44,
+    iconSize: 36,
     magnification: true,
-    magnificationScale: 1.5,
+    magnificationScale: 1.8,
     showLabels: true,
     pinnedSystemApps: ["devtools", "calendar", "history", "folder-tree", "focus"],
   };
