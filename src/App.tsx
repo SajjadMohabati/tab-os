@@ -53,6 +53,7 @@ import {
   focusWorkspaceTab,
   getSaveableWorkspaceTabs,
   getWorkspaceGroupTabs,
+  openWorkspaceInNewGroup,
   restoreWorkspaceTabs,
   setActiveWorkspaceContext,
   toggleWorkspaceGroupCollapsed,
@@ -666,9 +667,14 @@ export function App() {
   };
 
   const handleActivateWorkspace = async (ws: WorkspaceProfile) => {
+    // Already standing inside this exact workspace — nothing to duplicate or rename!
+    if (tabOsMode === "workspace" && tabWorkspaceId === ws.id && activeGroupId !== null) {
+      return;
+    }
+
     // Prevent duplicating an already-open Chrome Tab Group with the same Workspace name!
     const existing = await findOpenGroupByName(ws.name);
-    if (existing && existing.groupId !== activeGroupId) {
+    if (existing) {
       if (typeof existing.firstTabId === "number") {
         await focusWorkspaceTab(existing.firstTabId);
       }
@@ -676,20 +682,25 @@ export function App() {
       return;
     }
 
+    // If THIS tab is already inside a DIFFERENT Workspace group, open the target
+    // Workspace in its OWN brand-new Chrome Tab Group so the current one is NEVER renamed or merged!
+    if (tabOsMode === "workspace" && activeGroupId !== null) {
+      if (activeWorkspace) {
+        await persistWorkspaceTabs(activeWorkspace.id, activeGroupId);
+      }
+      await openWorkspaceInNewGroup(ws.name, ws.color, ws.savedTabs || []);
+      return;
+    }
+
+    // Current tab is in Single Tab Mode -> turn this tab into the Workspace's Chrome Tab Group
     setTabOsMode("workspace");
     setTabWorkspaceId(ws.id);
-    const gid = await ensureWorkspaceGroup(ws.name, ws.color, activeGroupId);
+    const gid = await ensureWorkspaceGroup(ws.name, ws.color);
     setActiveGroupId(gid);
     setIsGroupCollapsed(false);
     setActiveWorkspaceContext(true, gid);
 
-    // Restore any saved tabs if this is a fresh group being reopened!
-    if (
-      typeof gid === "number" &&
-      !existing &&
-      ws.savedTabs &&
-      ws.savedTabs.length > 0
-    ) {
+    if (typeof gid === "number" && ws.savedTabs && ws.savedTabs.length > 0) {
       const restoredCount = await restoreWorkspaceTabs(gid, ws.savedTabs);
       await refreshWorkspaceTabs(gid);
       showToast(
@@ -715,13 +726,21 @@ export function App() {
     };
     const nextList = [created, ...(settings.workspaces || [])];
     updateSettings({ workspaces: nextList });
+
+    // If THIS tab is ALREADY inside another Workspace's Chrome Tab Group,
+    // launch the new Workspace in its OWN separate Chrome Tab Group so the existing one is untouched!
+    if (tabOsMode === "workspace" && activeGroupId !== null) {
+      if (activeWorkspace) {
+        await persistWorkspaceTabs(activeWorkspace.id, activeGroupId);
+      }
+      await openWorkspaceInNewGroup(created.name, created.color, []);
+      return;
+    }
+
+    // Current tab is in Single Tab Mode -> turn this tab into the new Workspace's Chrome Tab Group
     setTabOsMode("workspace");
     setTabWorkspaceId(created.id);
-    const gid = await ensureWorkspaceGroup(
-      created.name,
-      created.color,
-      activeGroupId
-    );
+    const gid = await ensureWorkspaceGroup(created.name, created.color);
     setActiveGroupId(gid);
     setIsGroupCollapsed(false);
     setActiveWorkspaceContext(true, gid);

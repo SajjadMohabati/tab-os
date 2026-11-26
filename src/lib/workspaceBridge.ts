@@ -68,51 +68,65 @@ export async function getCurrentTabId(): Promise<number | null> {
 }
 
 /**
- * Ensures the current TabOS tab belongs to a real Chrome Tab Group
+ * Creates a brand-new, completely separate Chrome Tab Group with a fresh TabOS hub tab
+ * (and optionally restores saved tabs into it) WITHOUT touching the current tab's group!
+ * Used when creating or opening Workspace B while already standing inside Workspace A.
+ */
+export async function openWorkspaceInNewGroup(
+  title: string,
+  color: WorkspaceColor,
+  savedTabs: SavedWorkspaceTab[] = []
+): Promise<number | null> {
+  const c = getChromeApi();
+  if (!c?.tabs?.create || !c?.tabs?.group || !c?.tabGroups?.update) {
+    return null;
+  }
+  try {
+    const hubUrl = c.runtime?.getURL
+      ? c.runtime.getURL("index.html")
+      : "chrome://newtab";
+    const hubTab = await c.tabs.create({ url: hubUrl, active: true });
+    if (typeof hubTab?.id !== "number") return null;
+
+    const newGroupId = await c.tabs.group({ tabIds: [hubTab.id] });
+    if (typeof newGroupId !== "number" || newGroupId < 0) return null;
+
+    await c.tabGroups.update(newGroupId, {
+      title: title.slice(0, 32),
+      color,
+      collapsed: false,
+    });
+
+    if (savedTabs.length > 0) {
+      await restoreWorkspaceTabs(newGroupId, savedTabs);
+    }
+
+    return newGroupId;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Ensures the current ungrouped TabOS tab belongs to a Chrome Tab Group
  * with the given workspace title & color, returning its Chrome groupId.
  */
 export async function ensureWorkspaceGroup(
   title: string,
-  color: WorkspaceColor,
-  existingGroupId?: number | null
+  color: WorkspaceColor
 ): Promise<number | null> {
   const c = getChromeApi();
   if (!c?.tabs?.group || !c?.tabGroups?.update) {
-    return existingGroupId ?? null;
+    return null;
   }
 
   try {
     const currentTab = c.tabs.getCurrent ? await c.tabs.getCurrent() : null;
     const currentTabId: number | undefined = currentTab?.id;
-    let groupId: number | null =
-      typeof existingGroupId === "number" && existingGroupId >= 0
-        ? existingGroupId
-        : null;
+    if (typeof currentTabId !== "number") return null;
 
-    // Verify existing group still exists
-    if (groupId !== null && c.tabGroups.get) {
-      try {
-        await c.tabGroups.get(groupId);
-      } catch {
-        groupId = null;
-      }
-    }
-
-    // If current tab is already in a group and no explicit groupId was given, reuse it
-    if (
-      groupId === null &&
-      typeof currentTab?.groupId === "number" &&
-      currentTab.groupId >= 0
-    ) {
-      groupId = currentTab.groupId;
-    }
-
-    if (groupId === null && typeof currentTabId === "number") {
-      groupId = await c.tabs.group({ tabIds: [currentTabId] });
-    } else if (groupId !== null && typeof currentTabId === "number") {
-      await c.tabs.group({ tabIds: [currentTabId], groupId });
-    }
-
+    // Always create a fresh group for this ungrouped tab — NEVER overwrite another workspace's group!
+    const groupId = await c.tabs.group({ tabIds: [currentTabId] });
     if (typeof groupId === "number" && groupId >= 0) {
       await c.tabGroups.update(groupId, {
         title: title.slice(0, 32),
