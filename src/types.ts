@@ -151,6 +151,8 @@ export interface AppSettings {
   activeBgId: string;
   bgBlur: number;
   bgDim: number;
+  searchMode: "search" | "ai";
+  defaultSearchId: string;
   activeEngineId: string;
   defaultAiId: string;
   customEngines: SearchEngineItem[];

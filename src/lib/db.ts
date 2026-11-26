@@ -182,6 +182,8 @@ export const DEFAULT_SETTINGS: AppSettings = {
   activeBgId: "live-dev-aurora",
   bgBlur: 0,
   bgDim: 10,
+  searchMode: "search",
+  defaultSearchId: "eng_google",
   activeEngineId: "eng_google",
   defaultAiId: "ai_chatgpt",
   customEngines: [],

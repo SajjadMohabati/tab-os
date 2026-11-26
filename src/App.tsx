@@ -1054,11 +1054,20 @@ export function App() {
                 >
                   <OmniSearchBar
                     lang={settings.lang}
-                    activeEngineId={settings.activeEngineId}
-                    defaultAiId={settings.defaultAiId}
+                    searchMode={settings.searchMode || "search"}
+                    defaultSearchId={
+                      settings.defaultSearchId || settings.activeEngineId || "eng_google"
+                    }
+                    defaultAiId={settings.defaultAiId || "ai_chatgpt"}
                     customEngines={settings.customEngines}
-                    onSelectEngine={(activeEngineId) =>
-                      updateSettings({ activeEngineId })
+                    onChangeSearchMode={(searchMode) =>
+                      updateSettings({ searchMode })
+                    }
+                    onSelectDefaultSearch={(defaultSearchId) =>
+                      updateSettings({
+                        defaultSearchId,
+                        activeEngineId: defaultSearchId,
+                      })
                     }
                     onSelectDefaultAi={(defaultAiId) =>
                       updateSettings({ defaultAiId })
@@ -1073,6 +1082,10 @@ export function App() {
                         customEngines: settings.customEngines.filter(
                           (e) => e.id !== id
                         ),
+                        defaultSearchId:
+                          settings.defaultSearchId === id
+                            ? "eng_google"
+                            : settings.defaultSearchId,
                         activeEngineId:
                           settings.activeEngineId === id
                             ? "eng_google"
