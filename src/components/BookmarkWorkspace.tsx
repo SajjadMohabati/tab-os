@@ -4,7 +4,6 @@ import {
   ArrowRight,
   ChevronLeft,
   ChevronRight,
-  Download,
   ExternalLink,
   Folder,
   FolderInput,
@@ -23,11 +22,12 @@ import {
 } from "lucide-react";
 import { DropdownMenu } from "radix-ui";
 import { motion } from "motion/react";
-import type { BookmarkNode, LayoutConfig } from "../types";
+import type { BookmarkNode, LayoutConfig, NativeAppId } from "../types";
 import { openBookmarkUrl, openMultipleUrls } from "../lib/chromeBridge";
 import { getLocale } from "../lib/i18n";
 import { cn, extractDomain, formatDigits } from "../lib/utils";
 import { BookmarkIcon } from "./BookmarkIcon";
+import { NativeAppIcon } from "./NativeAppIcon";
 
 interface BookmarkWorkspaceProps {
   nodes: BookmarkNode[];
@@ -37,14 +37,12 @@ interface BookmarkWorkspaceProps {
   lang: "fa" | "en";
   layout: LayoutConfig;
   refreshingIds: Record<string, boolean>;
-  isSyncing?: boolean;
   autoFocusSearch?: boolean;
   onNavigateFolder: (folderId: string | null) => void;
   onAddBookmark: () => void;
   onAddFolder: () => void;
-  onSyncChrome?: () => void;
   onRefreshAllIcons?: () => void;
-  onOpenSmartImport: () => void;
+  onOpenNativeApp?: (appId: NativeAppId) => void;
   onEditNode: (node: BookmarkNode) => void;
   onDeleteNode: (node: BookmarkNode) => void;
   onMoveNodeModal: (node: BookmarkNode) => void;
@@ -68,14 +66,12 @@ export function BookmarkWorkspace({
   lang,
   layout,
   refreshingIds,
-  isSyncing = false,
   autoFocusSearch = false,
   onNavigateFolder,
   onAddBookmark,
   onAddFolder,
-  onSyncChrome,
   onRefreshAllIcons,
-  onOpenSmartImport,
+  onOpenNativeApp,
   onEditNode,
   onDeleteNode,
   onMoveNodeModal,
@@ -183,9 +179,20 @@ export function BookmarkWorkspace({
     setCrumbDropId(null);
   };
 
-  const handleOpenBookmark = (e: React.MouseEvent, url?: string) => {
-    if (!url || draggingId) return;
-    openBookmarkUrl(url, e.metaKey || e.ctrlKey || e.button === 1);
+  const isInsideSystemFolder = useMemo(() => {
+    if (!currentFolderId) return false;
+    const cur = nodes.find((n) => n.id === currentFolderId);
+    return Boolean(cur?.isSystem);
+  }, [nodes, currentFolderId]);
+
+  const handleOpenBookmark = (e: React.MouseEvent, node: BookmarkNode) => {
+    if (draggingId) return;
+    if (node.nativeAppId) {
+      onOpenNativeApp?.(node.nativeAppId);
+      return;
+    }
+    if (!node.url) return;
+    openBookmarkUrl(node.url, e.metaKey || e.ctrlKey || e.button === 1);
   };
 
   const tileBoxSize = {
@@ -221,7 +228,7 @@ export function BookmarkWorkspace({
           onClick={(e) => e.stopPropagation()}
           className="liquid-glass-modal z-50 min-w-[185px] rounded-2xl p-1.5 text-xs font-medium text-glass-primary"
         >
-          {node.type === "folder" && (
+          {node.type === "folder" && node.specialVariant !== "tools" && (
             <DropdownMenu.Item
               onSelect={() => handleOpenAllInFolder(node.id)}
               className="flex min-h-9 items-center gap-2 rounded-xl px-3 py-1.5 outline-none hover:bg-white/12 cursor-pointer"
@@ -231,45 +238,49 @@ export function BookmarkWorkspace({
             </DropdownMenu.Item>
           )}
 
-          <DropdownMenu.Item
-            onSelect={() => onEditNode(node)}
-            className="flex min-h-9 items-center gap-2 rounded-xl px-3 py-1.5 outline-none hover:bg-white/12 cursor-pointer"
-          >
-            <Pencil className="h-3.5 w-3.5 accent-text" />
-            {t.edit}
-          </DropdownMenu.Item>
+          {!node.isSystem && (
+            <>
+              <DropdownMenu.Item
+                onSelect={() => onEditNode(node)}
+                className="flex min-h-9 items-center gap-2 rounded-xl px-3 py-1.5 outline-none hover:bg-white/12 cursor-pointer"
+              >
+                <Pencil className="h-3.5 w-3.5 accent-text" />
+                {t.edit}
+              </DropdownMenu.Item>
 
-          <DropdownMenu.Item
-            onSelect={() => onMoveNodeModal(node)}
-            className="flex min-h-9 items-center gap-2 rounded-xl px-3 py-1.5 outline-none hover:bg-white/12 cursor-pointer"
-          >
-            <FolderInput className="h-3.5 w-3.5 accent-text" />
-            {t.moveTo}
-          </DropdownMenu.Item>
+              <DropdownMenu.Item
+                onSelect={() => onMoveNodeModal(node)}
+                className="flex min-h-9 items-center gap-2 rounded-xl px-3 py-1.5 outline-none hover:bg-white/12 cursor-pointer"
+              >
+                <FolderInput className="h-3.5 w-3.5 accent-text" />
+                {t.moveTo}
+              </DropdownMenu.Item>
 
-          <DropdownMenu.Item
-            onSelect={() => onStepOrder(node, -1)}
-            className="flex min-h-9 items-center gap-2 rounded-xl px-3 py-1.5 outline-none hover:bg-white/12 cursor-pointer"
-          >
-            {lang === "fa" ? (
-              <ArrowRight className="h-3.5 w-3.5" />
-            ) : (
-              <ArrowLeft className="h-3.5 w-3.5" />
-            )}
-            {t.moveEarlier}
-          </DropdownMenu.Item>
+              <DropdownMenu.Item
+                onSelect={() => onStepOrder(node, -1)}
+                className="flex min-h-9 items-center gap-2 rounded-xl px-3 py-1.5 outline-none hover:bg-white/12 cursor-pointer"
+              >
+                {lang === "fa" ? (
+                  <ArrowRight className="h-3.5 w-3.5" />
+                ) : (
+                  <ArrowLeft className="h-3.5 w-3.5" />
+                )}
+                {t.moveEarlier}
+              </DropdownMenu.Item>
 
-          <DropdownMenu.Item
-            onSelect={() => onStepOrder(node, 1)}
-            className="flex min-h-9 items-center gap-2 rounded-xl px-3 py-1.5 outline-none hover:bg-white/12 cursor-pointer"
-          >
-            {lang === "fa" ? (
-              <ArrowLeft className="h-3.5 w-3.5" />
-            ) : (
-              <ArrowRight className="h-3.5 w-3.5" />
-            )}
-            {t.moveLater}
-          </DropdownMenu.Item>
+              <DropdownMenu.Item
+                onSelect={() => onStepOrder(node, 1)}
+                className="flex min-h-9 items-center gap-2 rounded-xl px-3 py-1.5 outline-none hover:bg-white/12 cursor-pointer"
+              >
+                {lang === "fa" ? (
+                  <ArrowLeft className="h-3.5 w-3.5" />
+                ) : (
+                  <ArrowRight className="h-3.5 w-3.5" />
+                )}
+                {t.moveLater}
+              </DropdownMenu.Item>
+            </>
+          )}
 
           <DropdownMenu.Item
             onSelect={() => onToggleDesktop(node)}
@@ -279,7 +290,7 @@ export function BookmarkWorkspace({
             {node.onDesktop ? t.removeFromDesktop : t.addToDesktop}
           </DropdownMenu.Item>
 
-          {node.type === "bookmark" && (
+          {node.type === "bookmark" && !node.nativeAppId && (
             <>
               <DropdownMenu.Item
                 onSelect={() => onTogglePin(node)}
@@ -299,15 +310,19 @@ export function BookmarkWorkspace({
             </>
           )}
 
-          <DropdownMenu.Separator className="my-1 h-px bg-white/12" />
+          {!node.isSystem && (
+            <>
+              <DropdownMenu.Separator className="my-1 h-px bg-white/12" />
 
-          <DropdownMenu.Item
-            onSelect={() => onDeleteNode(node)}
-            className="flex min-h-9 items-center gap-2 rounded-xl px-3 py-1.5 text-rose-400 outline-none hover:bg-rose-500/15 cursor-pointer"
-          >
-            <Trash2 className="h-3.5 w-3.5" />
-            {t.delete}
-          </DropdownMenu.Item>
+              <DropdownMenu.Item
+                onSelect={() => onDeleteNode(node)}
+                className="flex min-h-9 items-center gap-2 rounded-xl px-3 py-1.5 text-rose-400 outline-none hover:bg-rose-500/15 cursor-pointer"
+              >
+                <Trash2 className="h-3.5 w-3.5" />
+                {t.delete}
+              </DropdownMenu.Item>
+            </>
+          )}
         </DropdownMenu.Content>
       </DropdownMenu.Portal>
     </DropdownMenu.Root>
@@ -455,74 +470,33 @@ export function BookmarkWorkspace({
             )}
           </div>
 
-          <button
-            type="button"
-            onClick={onAddFolder}
-            className="liquid-pill inline-flex min-h-10 items-center gap-1.5 rounded-full px-3.5 text-xs font-semibold text-glass-primary cursor-pointer"
-          >
-            <FolderPlus className="h-3.5 w-3.5 accent-text" />
-            <span>{t.newFolder}</span>
-          </button>
+          {!isInsideSystemFolder && (
+            <button
+              type="button"
+              onClick={onAddFolder}
+              className="liquid-pill inline-flex min-h-10 items-center gap-1.5 rounded-full px-3.5 text-xs font-semibold text-glass-primary cursor-pointer"
+            >
+              <FolderPlus className="h-3.5 w-3.5 accent-text" />
+              <span>{t.newFolder}</span>
+            </button>
+          )}
 
-          {/* Consolidated Manage Menu: Sync Chrome, Refresh All Icons, Smart Import */}
-          <DropdownMenu.Root dir={lang === "fa" ? "rtl" : "ltr"}>
-            <DropdownMenu.Trigger asChild>
-              <button
-                type="button"
-                className="liquid-pill inline-flex min-h-10 items-center gap-1.5 rounded-full px-3.5 text-xs font-semibold text-glass-primary cursor-pointer"
-              >
-                <MoreHorizontal className="h-4 w-4 accent-text" />
-                <span>{t.manageTools}</span>
-              </button>
-            </DropdownMenu.Trigger>
-            <DropdownMenu.Portal>
-              <DropdownMenu.Content
-                sideOffset={6}
-                align="end"
-                className="liquid-glass-modal z-50 min-w-[200px] rounded-2xl p-1.5 text-xs font-medium text-glass-primary shadow-2xl"
-              >
-                {onSyncChrome && (
-                  <DropdownMenu.Item
-                    onSelect={onSyncChrome}
-                    className="flex min-h-9 items-center gap-2.5 rounded-xl px-3 py-1.5 outline-none hover:bg-white/12 cursor-pointer"
-                  >
-                    <RefreshCw
-                      className={cn(
-                        "h-3.5 w-3.5 accent-text",
-                        isSyncing && "animate-spin"
-                      )}
-                    />
-                    <span>{t.syncChrome}</span>
-                  </DropdownMenu.Item>
+          {onRefreshAllIcons && (
+            <button
+              type="button"
+              onClick={onRefreshAllIcons}
+              title={t.refreshAllIcons}
+              className="liquid-pill inline-flex min-h-10 items-center gap-1.5 rounded-full px-3.5 text-xs font-semibold text-glass-primary cursor-pointer"
+            >
+              <Sparkles
+                className={cn(
+                  "h-3.5 w-3.5 text-emerald-400",
+                  Object.keys(refreshingIds).length > 0 && "animate-pulse"
                 )}
-
-                {onRefreshAllIcons && (
-                  <DropdownMenu.Item
-                    onSelect={onRefreshAllIcons}
-                    className="flex min-h-9 items-center gap-2.5 rounded-xl px-3 py-1.5 outline-none hover:bg-white/12 cursor-pointer"
-                  >
-                    <Sparkles
-                      className={cn(
-                        "h-3.5 w-3.5 text-emerald-400",
-                        Object.keys(refreshingIds).length > 0 && "animate-pulse"
-                      )}
-                    />
-                    <span>{t.refreshAllIcons}</span>
-                  </DropdownMenu.Item>
-                )}
-
-                <DropdownMenu.Separator className="my-1 h-px bg-white/12" />
-
-                <DropdownMenu.Item
-                  onSelect={onOpenSmartImport}
-                  className="flex min-h-9 items-center gap-2.5 rounded-xl px-3 py-1.5 outline-none hover:bg-white/12 cursor-pointer"
-                >
-                  <Download className="h-3.5 w-3.5 accent-text" />
-                  <span>{t.importSmart}</span>
-                </DropdownMenu.Item>
-              </DropdownMenu.Content>
-            </DropdownMenu.Portal>
-          </DropdownMenu.Root>
+              />
+              <span className="hidden sm:inline">{t.refreshAllIcons}</span>
+            </button>
+          )}
         </div>
       </div>
 
@@ -535,25 +509,27 @@ export function BookmarkWorkspace({
           <p className="mb-5 max-w-sm text-xs leading-relaxed text-glass-muted">
             {t.emptyDesc}
           </p>
-          <div className="flex flex-wrap justify-center gap-2">
-            <button
-              type="button"
-              onClick={onAddBookmark}
-              style={{ backgroundColor: "var(--lg-accent)" }}
-              className="inline-flex min-h-10 items-center gap-1.5 rounded-full px-4 text-xs font-extrabold text-slate-950 shadow-lg cursor-pointer"
-            >
-              <Plus className="h-4 w-4" />
-              {t.addBookmark}
-            </button>
-            <button
-              type="button"
-              onClick={onOpenSmartImport}
-              className="liquid-pill inline-flex min-h-10 items-center gap-1.5 rounded-full px-4 text-xs font-bold text-glass-primary cursor-pointer"
-            >
-              <Download className="h-4 w-4 accent-text" />
-              {t.importSmart}
-            </button>
-          </div>
+          {!isInsideSystemFolder && (
+            <div className="flex flex-wrap justify-center gap-2">
+              <button
+                type="button"
+                onClick={onAddBookmark}
+                style={{ backgroundColor: "var(--lg-accent)" }}
+                className="inline-flex min-h-10 items-center gap-1.5 rounded-full px-4 text-xs font-extrabold text-slate-950 shadow-lg cursor-pointer"
+              >
+                <Plus className="h-4 w-4" />
+                {t.addBookmark}
+              </button>
+              <button
+                type="button"
+                onClick={onAddFolder}
+                className="liquid-pill inline-flex min-h-10 items-center gap-1.5 rounded-full px-4 text-xs font-bold text-glass-primary cursor-pointer"
+              >
+                <FolderPlus className="h-4 w-4 accent-text" />
+                {t.newFolder}
+              </button>
+            </div>
+          )}
         </div>
       ) : layout.bookmarkStyle === "squircle" ? (
         /* =========================================================
@@ -768,7 +744,7 @@ export function BookmarkWorkspace({
                     onReorderOrNest(id, node.id, mode);
                   }
                 }}
-                onClick={(e) => handleOpenBookmark(e, node.url)}
+                onClick={(e) => handleOpenBookmark(e, node)}
                 className={cn(
                   "group relative flex flex-col items-center gap-2 select-none cursor-pointer transition-all",
                   isDragging && "opacity-40 scale-95"
@@ -783,18 +759,26 @@ export function BookmarkWorkspace({
 
                 <div
                   className={cn(
-                    "liquid-squircle relative flex items-center justify-center p-2.5",
+                    "liquid-squircle relative flex items-center justify-center",
+                    node.nativeAppId ? "p-1.5" : "p-2.5",
                     tileBoxSize
                   )}
                 >
-                  <BookmarkIcon
-                    title={node.title}
-                    url={node.url}
-                    iconDataUrl={node.iconDataUrl}
-                    fallbackPreset={node.fallbackPreset}
-                    size={layout.iconSize === "sm" ? "sm" : "md"}
-                    className="pointer-events-none h-full w-full rounded-[14px] border-0 bg-transparent p-0 shadow-none"
-                  />
+                  {node.nativeAppId ? (
+                    <NativeAppIcon
+                      appId={node.nativeAppId}
+                      className="pointer-events-none h-full w-full"
+                    />
+                  ) : (
+                    <BookmarkIcon
+                      title={node.title}
+                      url={node.url}
+                      iconDataUrl={node.iconDataUrl}
+                      fallbackPreset={node.fallbackPreset}
+                      size={layout.iconSize === "sm" ? "sm" : "md"}
+                      className="pointer-events-none h-full w-full border-0 bg-transparent p-0 shadow-none"
+                    />
+                  )}
 
                   {isRefreshing && (
                     <span className="absolute -bottom-1 -end-1 flex h-5 w-5 items-center justify-center rounded-full bg-black/70 text-white">
@@ -845,24 +829,26 @@ export function BookmarkWorkspace({
             );
           })}
 
-          {/* Clean Floating "+" Add Tile right in the grid */}
-          <button
-            type="button"
-            onClick={onAddBookmark}
-            className="group flex flex-col items-center gap-2 cursor-pointer"
-          >
-            <div
-              className={cn(
-                "liquid-squircle flex items-center justify-center text-glass-secondary transition-colors group-hover:text-glass-primary",
-                tileBoxSize
-              )}
+          {/* Clean Floating "+" Add Tile — only inside real Chrome Bookmark folders */}
+          {!isInsideSystemFolder && (
+            <button
+              type="button"
+              onClick={onAddBookmark}
+              className="group flex flex-col items-center gap-2 cursor-pointer"
             >
-              <Plus className="h-7 w-7 stroke-[1.8]" />
-            </div>
-            <span className="text-xs font-medium text-glass-muted group-hover:text-glass-primary">
-              {t.addBookmark}
-            </span>
-          </button>
+              <div
+                className={cn(
+                  "liquid-squircle flex items-center justify-center text-glass-secondary transition-colors group-hover:text-glass-primary",
+                  tileBoxSize
+                )}
+              >
+                <Plus className="h-7 w-7 stroke-[1.8]" />
+              </div>
+              <span className="text-xs font-medium text-glass-muted group-hover:text-glass-primary">
+                {t.addBookmark}
+              </span>
+            </button>
+          )}
         </motion.div>
       ) : (
         /* =========================================================
@@ -907,7 +893,7 @@ export function BookmarkWorkspace({
                 onClick={(e) =>
                   node.type === "folder"
                     ? onNavigateFolder(node.id)
-                    : handleOpenBookmark(e, node.url)
+                    : handleOpenBookmark(e, node)
                 }
                 className={cn(
                   "liquid-glass group relative flex items-center justify-between gap-3 rounded-[22px] p-3 select-none cursor-pointer transition-all hover:bg-white/15",
@@ -926,6 +912,10 @@ export function BookmarkWorkspace({
                           color: node.accentColor || "var(--lg-accent)",
                         }}
                       />
+                    </div>
+                  ) : node.nativeAppId ? (
+                    <div className="h-9 w-9 shrink-0">
+                      <NativeAppIcon appId={node.nativeAppId} />
                     </div>
                   ) : (
                     <BookmarkIcon
@@ -956,14 +946,16 @@ export function BookmarkWorkspace({
             );
           })}
 
-          <button
-            type="button"
-            onClick={onAddBookmark}
-            className="liquid-glass flex min-h-[68px] items-center justify-center gap-2 rounded-[22px] text-xs font-bold text-glass-secondary hover:bg-white/15 hover:text-glass-primary cursor-pointer"
-          >
-            <Plus className="h-4 w-4" />
-            {t.addBookmark}
-          </button>
+          {!isInsideSystemFolder && (
+            <button
+              type="button"
+              onClick={onAddBookmark}
+              className="liquid-glass flex min-h-[68px] items-center justify-center gap-2 rounded-[22px] text-xs font-bold text-glass-secondary hover:bg-white/15 hover:text-glass-primary cursor-pointer"
+            >
+              <Plus className="h-4 w-4" />
+              {t.addBookmark}
+            </button>
+          )}
         </div>
       )}
     </div>

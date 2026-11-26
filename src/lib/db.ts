@@ -5,6 +5,7 @@ import type {
   DesktopWidgetItem,
   GlassPresetId,
   LiquidGlassConfig,
+  NodeMetaOverlay,
 } from "../types";
 
 export const DEFAULT_WIDGETS: DesktopWidgetItem[] = [
@@ -523,6 +524,39 @@ export async function saveCustomBackground(bg: BackgroundItem): Promise<void> {
     tx.oncomplete = () => resolve();
     tx.onerror = () => reject(tx.error);
   });
+}
+
+const NODE_META_KEY = "node_meta_v1";
+
+export async function loadNodeMeta(): Promise<Record<string, NodeMetaOverlay>> {
+  try {
+    const db = await openDb();
+    return await new Promise((resolve) => {
+      const tx = db.transaction("kv", "readonly");
+      const req = tx.objectStore("kv").get(NODE_META_KEY);
+      req.onsuccess = () =>
+        resolve((req.result as Record<string, NodeMetaOverlay>) || {});
+      req.onerror = () => resolve({});
+    });
+  } catch {
+    return {};
+  }
+}
+
+export async function saveNodeMeta(
+  meta: Record<string, NodeMetaOverlay>
+): Promise<void> {
+  try {
+    const db = await openDb();
+    await new Promise<void>((resolve, reject) => {
+      const tx = db.transaction("kv", "readwrite");
+      tx.objectStore("kv").put(meta, NODE_META_KEY);
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(tx.error);
+    });
+  } catch {
+    // ignore
+  }
 }
 
 export async function deleteCustomBackground(id: string): Promise<void> {

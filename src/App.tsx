@@ -28,6 +28,8 @@ import type {
   BackgroundItem,
   BookmarkNode,
   DesktopWidgetType,
+  NativeAppId,
+  NodeMetaOverlay,
   WorkspaceColor,
   WorkspaceProfile,
   WorkspaceTabInfo,
@@ -38,12 +40,25 @@ import {
   deleteCustomBackground,
   getFastCachedSettings,
   loadAppState,
+  loadNodeMeta,
   putSingleNode,
   saveAllNodes,
   saveCustomBackground,
+  saveNodeMeta,
   saveSettings,
 } from "./lib/db";
-import { openBookmarkUrl, syncWithChromeBookmarks } from "./lib/chromeBridge";
+import {
+  createChromeBookmark,
+  createChromeFolder,
+  deleteChromeBookmarkNode,
+  hasChromeBookmarksApi,
+  loadLiveChromeBookmarks,
+  moveChromeBookmarkNode,
+  openBookmarkUrl,
+  subscribeChromeBookmarks,
+  updateChromeBookmarkNode,
+} from "./lib/chromeBridge";
+import { buildSystemFolderNodes } from "./lib/systemFolders";
 import {
   closeWorkspaceGroup,
   closeWorkspaceTab,
@@ -115,12 +130,29 @@ const StudioModal = lazy(() =>
 );
 
 export function App() {
-  const [nodes, setNodes] = useState<BookmarkNode[]>([]);
+  const [rawBookmarkNodes, setRawBookmarkNodes] = useState<BookmarkNode[]>([]);
+  const [nodeMeta, setNodeMeta] = useState<Record<string, NodeMetaOverlay>>({});
+  const nodeMetaRef = useRef<Record<string, NodeMetaOverlay>>({});
   const [customBgs, setCustomBgs] = useState<BackgroundItem[]>([]);
   const [settings, setSettings] = useState<AppSettings>(() =>
     getFastCachedSettings()
   );
   const [hydrated, setHydrated] = useState(false);
+
+  const hasAnyPinnedMeta = useMemo(
+    () => Object.values(nodeMeta).some((m) => m.pinned !== undefined),
+    [nodeMeta]
+  );
+
+  // Combined live Chrome Bookmarks + 2 immutable localized System Folders (TabOS Tools & TabOS Picks)
+  const nodes = useMemo(() => {
+    const sysNodes = buildSystemFolderNodes(
+      settings.lang,
+      nodeMeta,
+      hasAnyPinnedMeta
+    );
+    return [...rawBookmarkNodes, ...sysNodes];
+  }, [rawBookmarkNodes, settings.lang, nodeMeta, hasAnyPinnedMeta]);
 
   const [currentFolderId, setCurrentFolderId] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState("");
@@ -145,7 +177,6 @@ export function App() {
     "glass" | "clock" | "wallpapers" | "layout" | "data" | undefined
   >(undefined);
   const [editDesktopMode, setEditDesktopMode] = useState(false);
-  const [isSyncing, setIsSyncing] = useState(false);
 
   const [bmModalOpen, setBmModalOpen] = useState(false);
   const [bmModalMode, setBmModalMode] = useState<
@@ -182,14 +213,86 @@ export function App() {
     }, 3200);
   }, []);
 
+  const patchNodeMeta = useCallback(
+    (id: string, patch: Partial<NodeMetaOverlay>) => {
+      setNodeMeta((prev) => {
+        const next = {
+          ...prev,
+          [id]: { ...(prev[id] || {}), ...patch },
+        };
+        nodeMetaRef.current = next;
+        saveNodeMeta(next).catch(() => {});
+        return next;
+      });
+      setRawBookmarkNodes((curr) =>
+        curr.map((n) => (n.id === id ? { ...n, ...patch } : n))
+      );
+    },
+    []
+  );
+
+  const patchManyNodeMeta = useCallback(
+    (patches: Record<string, Partial<NodeMetaOverlay>>) => {
+      setNodeMeta((prev) => {
+        const next = { ...prev };
+        for (const [id, patch] of Object.entries(patches)) {
+          next[id] = { ...(next[id] || {}), ...patch };
+        }
+        nodeMetaRef.current = next;
+        saveNodeMeta(next).catch(() => {});
+        return next;
+      });
+      setRawBookmarkNodes((curr) =>
+        curr.map((n) => (patches[n.id] ? { ...n, ...patches[n.id] } : n))
+      );
+    },
+    []
+  );
+
+  const reloadLiveChromeTree = useCallback(
+    async (langOverride?: "fa" | "en") => {
+      if (!hasChromeBookmarksApi()) return;
+      const live = await loadLiveChromeBookmarks(
+        nodeMetaRef.current,
+        langOverride || settings.lang
+      );
+      setRawBookmarkNodes(live);
+    },
+    [settings.lang]
+  );
+
   useEffect(() => {
-    loadAppState().then((loaded) => {
-      setNodes(loaded.nodes);
-      setCustomBgs(loaded.customBackgrounds);
-      setSettings(loaded.settings);
-      setHydrated(true);
-    });
+    Promise.all([loadAppState(), loadNodeMeta()]).then(
+      async ([loaded, meta]) => {
+        nodeMetaRef.current = meta;
+        setNodeMeta(meta);
+        setCustomBgs(loaded.customBackgrounds);
+        setSettings(loaded.settings);
+        if (hasChromeBookmarksApi()) {
+          const live = await loadLiveChromeBookmarks(meta, loaded.settings.lang);
+          setRawBookmarkNodes(live);
+        } else {
+          // Non-extension dev preview fallback (strip old suggested folder since system folders provide it)
+          setRawBookmarkNodes(
+            loaded.nodes.filter(
+              (n) =>
+                n.id !== "fld_suggested_devtab" &&
+                n.parentId !== "fld_suggested_devtab"
+            )
+          );
+        }
+        setHydrated(true);
+      }
+    );
   }, []);
+
+  // Live 2-way subscription to Chrome Bookmarks (instant refresh when edited in Chrome!)
+  useEffect(() => {
+    if (!hydrated || !hasChromeBookmarksApi()) return;
+    return subscribeChromeBookmarks(() => {
+      reloadLiveChromeTree();
+    });
+  }, [hydrated, reloadLiveChromeTree]);
 
   // Sync HTML lang, dir, theme AND Live Apple Liquid Glass CSS Variables
   useEffect(() => {
@@ -308,8 +411,11 @@ export function App() {
   }, []);
 
   const persistNodes = useCallback((next: BookmarkNode[]) => {
-    setNodes(next);
-    saveAllNodes(next).catch(() => {});
+    const userOnly = next.filter((n) => !n.isSystem);
+    setRawBookmarkNodes(userOnly);
+    if (!hasChromeBookmarksApi()) {
+      saveAllNodes(userOnly).catch(() => {});
+    }
   }, []);
 
   const updateSettings = useCallback((partial: Partial<AppSettings>) => {
@@ -348,14 +454,12 @@ export function App() {
             return copy;
           });
           if (res.iconDataUrl) {
-            setNodes((curr) =>
-              curr.map((n) => {
-                if (n.id !== item.id) return n;
-                const updated = { ...n, iconDataUrl: res.iconDataUrl };
-                putSingleNode(updated).catch(() => {});
-                return updated;
-              })
-            );
+            patchNodeMeta(item.id, { iconDataUrl: res.iconDataUrl });
+            if (!hasChromeBookmarksApi() && !item.isSystem) {
+              putSingleNode({ ...item, iconDataUrl: res.iconDataUrl }).catch(
+                () => {}
+              );
+            }
           }
         }
       };
@@ -385,33 +489,22 @@ export function App() {
     }
   }, [hydrated, nodes, triggerHdIconBatch]);
 
-  // 1-Click Exact Sync with Chrome Bookmarks Bar & Other Bookmarks
-  const handleSyncChromeBookmarks = useCallback(async () => {
-    if (isSyncing) return;
-    setIsSyncing(true);
-    try {
-      const res = await syncWithChromeBookmarks(nodes);
-      persistNodes(res.nodes);
-      setCurrentFolderId(null);
-      showToast(
-        fmt(loc.bookmarks.syncSuccess, {
-          count: formatDigits(res.syncedCount, settings.lang),
-        })
-      );
-      scrollToOverview();
-      triggerHdIconBatch(res.nodes.filter((n) => n.type === "bookmark"));
-    } finally {
-      setIsSyncing(false);
+  // Open any Native TabOS Tool (Calculator, Notes, Sticky Notes, DevTools, Calendar, etc.)
+  const handleOpenNativeApp = useCallback((appId: NativeAppId) => {
+    setDrawerOpen(false);
+    if (appId === "devtools") {
+      setDevInitialTool(undefined);
+      setDevToolsOpen(true);
+    } else if (appId === "calendar") {
+      setCalendarOpen(true);
+    } else if (appId === "history") {
+      setActivityDrawerOpen(true);
+    } else if (appId === "folder-tree") {
+      setTreeDrawerOpen(true);
+    } else if (appId === "focus") {
+      setFocusOpen(true);
     }
-  }, [
-    isSyncing,
-    nodes,
-    persistNodes,
-    showToast,
-    settings.lang,
-    scrollToOverview,
-    triggerHdIconBatch,
-  ]);
+  }, []);
 
   const handleRefreshSingleHdIcon = async (node: BookmarkNode) => {
     if (!node.url) return;
@@ -423,18 +516,17 @@ export function App() {
       return copy;
     });
     if (res.iconDataUrl) {
-      setNodes((curr) =>
-        curr.map((n) => {
-          if (n.id !== node.id) return n;
-          const updated = {
-            ...n,
-            iconDataUrl: res.iconDataUrl,
-            fallbackPreset: undefined,
-          };
-          putSingleNode(updated).catch(() => {});
-          return updated;
-        })
-      );
+      patchNodeMeta(node.id, {
+        iconDataUrl: res.iconDataUrl,
+        fallbackPreset: undefined,
+      });
+      if (!hasChromeBookmarksApi() && !node.isSystem) {
+        putSingleNode({
+          ...node,
+          iconDataUrl: res.iconDataUrl,
+          fallbackPreset: undefined,
+        }).catch(() => {});
+      }
     }
   };
 
@@ -456,17 +548,28 @@ export function App() {
   );
 
   const handleMoveIntoFolder = useCallback(
-    (draggedId: string, targetFolderId: string | null) => {
+    async (draggedId: string, targetFolderId: string | null) => {
       const dragged = nodes.find((n) => n.id === draggedId);
-      if (!dragged) return;
+      if (!dragged || dragged.isSystem) return;
+      const targetFolder = targetFolderId
+        ? nodes.find((n) => n.id === targetFolderId)
+        : null;
+      if (targetFolder?.isSystem) return;
       if (
         dragged.type === "folder" &&
         isDescendantOrSame(dragged.id, targetFolderId)
       ) {
         return;
       }
+
+      if (hasChromeBookmarksApi() && dragged.chromeId) {
+        await moveChromeBookmarkNode(dragged.chromeId, targetFolderId);
+        await reloadLiveChromeTree();
+        return;
+      }
+
       const siblings = nodes.filter(
-        (n) => n.parentId === targetFolderId && n.id !== draggedId
+        (n) => !n.isSystem && n.parentId === targetFolderId && n.id !== draggedId
       );
       const maxOrder = siblings.reduce((m, s) => Math.max(m, s.order), -1);
       const next = nodes.map((n) =>
@@ -476,11 +579,11 @@ export function App() {
       );
       persistNodes(next);
     },
-    [nodes, isDescendantOrSame, persistNodes]
+    [nodes, isDescendantOrSame, persistNodes, reloadLiveChromeTree]
   );
 
   const handleReorderOrNest = useCallback(
-    (
+    async (
       draggedId: string,
       targetId: string,
       mode: "before" | "after" | "inside"
@@ -488,10 +591,10 @@ export function App() {
       if (draggedId === targetId) return;
       const dragged = nodes.find((n) => n.id === draggedId);
       const target = nodes.find((n) => n.id === targetId);
-      if (!dragged || !target) return;
+      if (!dragged || !target || dragged.isSystem || target.isSystem) return;
 
       if (mode === "inside" && target.type === "folder") {
-        handleMoveIntoFolder(draggedId, target.id);
+        await handleMoveIntoFolder(draggedId, target.id);
         return;
       }
 
@@ -504,11 +607,24 @@ export function App() {
 
       const newParentId = target.parentId;
       const siblings = nodes
-        .filter((n) => n.parentId === newParentId && n.id !== draggedId)
+        .filter(
+          (n) => !n.isSystem && n.parentId === newParentId && n.id !== draggedId
+        )
         .sort((a, b) => a.order - b.order);
 
       const targetIdx = siblings.findIndex((s) => s.id === targetId);
       const insertIdx = mode === "before" ? targetIdx : targetIdx + 1;
+
+      if (hasChromeBookmarksApi() && dragged.chromeId) {
+        await moveChromeBookmarkNode(
+          dragged.chromeId,
+          newParentId,
+          Math.max(0, insertIdx)
+        );
+        await reloadLiveChromeTree();
+        return;
+      }
+
       const reordered = [...siblings];
       reordered.splice(Math.max(0, insertIdx), 0, {
         ...dragged,
@@ -529,16 +645,31 @@ export function App() {
       });
       persistNodes(next);
     },
-    [nodes, handleMoveIntoFolder, isDescendantOrSame, persistNodes]
+    [
+      nodes,
+      handleMoveIntoFolder,
+      isDescendantOrSame,
+      persistNodes,
+      reloadLiveChromeTree,
+    ]
   );
 
-  const handleStepOrder = (node: BookmarkNode, direction: -1 | 1) => {
+  const handleStepOrder = async (node: BookmarkNode, direction: -1 | 1) => {
+    if (node.isSystem) return;
     const siblings = nodes
-      .filter((n) => n.parentId === node.parentId)
+      .filter((n) => !n.isSystem && n.parentId === node.parentId)
       .sort((a, b) => a.order - b.order);
     const idx = siblings.findIndex((s) => s.id === node.id);
     const swapIdx = idx + direction;
     if (idx < 0 || swapIdx < 0 || swapIdx >= siblings.length) return;
+
+    if (hasChromeBookmarksApi() && node.chromeId) {
+      const targetIndex = direction > 0 ? swapIdx + 1 : swapIdx;
+      await moveChromeBookmarkNode(node.chromeId, node.parentId, targetIndex);
+      await reloadLiveChromeTree();
+      return;
+    }
+
     const other = siblings[swapIdx];
     const next = nodes.map((n) => {
       if (n.id === node.id) return { ...n, order: other.order };
@@ -825,23 +956,46 @@ export function App() {
     }
   };
 
-  const handleSaveSingleBookmark = (data: {
+  const handleSaveSingleBookmark = async (data: {
     id?: string;
     title: string;
     url: string;
     parentId: string | null;
     fallbackPreset?: string;
   }) => {
+    const safeParent =
+      data.parentId && nodes.find((n) => n.id === data.parentId)?.isSystem
+        ? null
+        : data.parentId;
+
     if (data.id) {
       const existing = nodes.find((n) => n.id === data.id);
+      if (existing?.isSystem) return;
       const urlChanged = existing?.url !== data.url;
+
+      if (hasChromeBookmarksApi() && existing?.chromeId) {
+        await updateChromeBookmarkNode(existing.chromeId, {
+          title: data.title,
+          url: data.url,
+        });
+        if (existing.parentId !== safeParent) {
+          await moveChromeBookmarkNode(existing.chromeId, safeParent);
+        }
+        patchNodeMeta(data.id, {
+          fallbackPreset: data.fallbackPreset,
+          ...(urlChanged ? { iconDataUrl: undefined } : {}),
+        });
+        await reloadLiveChromeTree();
+        return;
+      }
+
       const next = nodes.map((n) =>
         n.id === data.id
           ? {
               ...n,
               title: data.title,
               url: data.url,
-              parentId: data.parentId,
+              parentId: safeParent,
               fallbackPreset: data.fallbackPreset,
               iconDataUrl: urlChanged ? undefined : n.iconDataUrl,
             }
@@ -855,11 +1009,20 @@ export function App() {
       return;
     }
 
-    const siblings = nodes.filter((n) => n.parentId === data.parentId);
+    if (hasChromeBookmarksApi()) {
+      const newId = await createChromeBookmark(safeParent, data.title, data.url);
+      if (newId && data.fallbackPreset) {
+        patchNodeMeta(newId, { fallbackPreset: data.fallbackPreset });
+      }
+      await reloadLiveChromeTree();
+      return;
+    }
+
+    const siblings = nodes.filter((n) => n.parentId === safeParent);
     const maxOrder = siblings.reduce((m, s) => Math.max(m, s.order), -1);
     const created: BookmarkNode = {
       id: uid("bm"),
-      parentId: data.parentId,
+      parentId: safeParent,
       type: "bookmark",
       title: data.title,
       url: data.url,
@@ -900,20 +1063,38 @@ export function App() {
     triggerHdIconBatch(created);
   };
 
-  const handleSaveFolder = (data: {
+  const handleSaveFolder = async (data: {
     id?: string;
     title: string;
     parentId: string | null;
     accentColor: string;
   }) => {
+    const safeParent =
+      data.parentId && nodes.find((n) => n.id === data.parentId)?.isSystem
+        ? null
+        : data.parentId;
+
     if (data.id) {
+      const existing = nodes.find((n) => n.id === data.id);
+      if (existing?.isSystem) return;
+
+      if (hasChromeBookmarksApi() && existing?.chromeId) {
+        await updateChromeBookmarkNode(existing.chromeId, { title: data.title });
+        if (existing.parentId !== safeParent) {
+          await moveChromeBookmarkNode(existing.chromeId, safeParent);
+        }
+        patchNodeMeta(data.id, { accentColor: data.accentColor });
+        await reloadLiveChromeTree();
+        return;
+      }
+
       persistNodes(
         nodes.map((n) =>
           n.id === data.id
             ? {
                 ...n,
                 title: data.title,
-                parentId: data.parentId,
+                parentId: safeParent,
                 accentColor: data.accentColor,
               }
             : n
@@ -921,13 +1102,23 @@ export function App() {
       );
       return;
     }
-    const siblings = nodes.filter((n) => n.parentId === data.parentId);
+
+    if (hasChromeBookmarksApi()) {
+      const newId = await createChromeFolder(safeParent, data.title);
+      if (newId) {
+        patchNodeMeta(newId, { accentColor: data.accentColor });
+      }
+      await reloadLiveChromeTree();
+      return;
+    }
+
+    const siblings = nodes.filter((n) => n.parentId === safeParent);
     const maxOrder = siblings.reduce((m, s) => Math.max(m, s.order), -1);
     persistNodes([
       ...nodes,
       {
         id: uid("fld"),
-        parentId: data.parentId,
+        parentId: safeParent,
         type: "folder",
         title: data.title,
         order: maxOrder + 1,
@@ -937,7 +1128,16 @@ export function App() {
     ]);
   };
 
-  const handleDeleteNode = (target: BookmarkNode) => {
+  const handleDeleteNode = async (target: BookmarkNode) => {
+    if (target.isSystem) return;
+    if (currentFolderId === target.id) {
+      setCurrentFolderId(target.parentId);
+    }
+    if (hasChromeBookmarksApi() && target.chromeId) {
+      await deleteChromeBookmarkNode(target.chromeId, target.type === "folder");
+      await reloadLiveChromeTree();
+      return;
+    }
     const toRemove = new Set<string>();
     const collect = (id: string) => {
       toRemove.add(id);
@@ -951,19 +1151,11 @@ export function App() {
   };
 
   const handleTogglePin = (target: BookmarkNode) => {
-    persistNodes(
-      nodes.map((n) =>
-        n.id === target.id ? { ...n, pinned: !n.pinned } : n
-      )
-    );
+    patchNodeMeta(target.id, { pinned: !target.pinned });
   };
 
   const handleToggleDesktop = (target: BookmarkNode) => {
-    persistNodes(
-      nodes.map((n) =>
-        n.id === target.id ? { ...n, onDesktop: !n.onDesktop } : n
-      )
-    );
+    patchNodeMeta(target.id, { onDesktop: !target.onDesktop });
   };
 
   const handleToggleWidget = (type: DesktopWidgetType) => {
@@ -1005,14 +1197,13 @@ export function App() {
 
   const handleCommitPinnedDockOrder = useCallback(
     (orderedIds: string[]) => {
-      const dockOrderMap = new Map<string, number>();
-      orderedIds.forEach((id, idx) => dockOrderMap.set(id, idx));
-      const next = nodes.map((n) =>
-        dockOrderMap.has(n.id) ? { ...n, dockOrder: dockOrderMap.get(n.id) } : n
-      );
-      persistNodes(next);
+      const patches: Record<string, Partial<NodeMetaOverlay>> = {};
+      orderedIds.forEach((id, idx) => {
+        patches[id] = { dockOrder: idx };
+      });
+      patchManyNodeMeta(patches);
     },
-    [nodes, persistNodes]
+    [patchManyNodeMeta]
   );
 
   const handlePinToDockById = useCallback(
@@ -1030,29 +1221,23 @@ export function App() {
       } else {
         ordered.push(target);
       }
-      const dockOrderMap = new Map<string, number>();
-      ordered.forEach((item, idx) => dockOrderMap.set(item.id, idx));
-      const next = nodes.map((n) => {
-        if (n.id === nodeId) {
-          return { ...n, pinned: true, dockOrder: dockOrderMap.get(n.id) };
-        }
-        return dockOrderMap.has(n.id)
-          ? { ...n, dockOrder: dockOrderMap.get(n.id) }
-          : n;
+      const patches: Record<string, Partial<NodeMetaOverlay>> = {};
+      ordered.forEach((item, idx) => {
+        patches[item.id] = {
+          dockOrder: idx,
+          ...(item.id === nodeId ? { pinned: true } : {}),
+        };
       });
-      persistNodes(next);
+      patchManyNodeMeta(patches);
     },
-    [nodes, pinnedDockNodes, persistNodes]
+    [nodes, pinnedDockNodes, patchManyNodeMeta]
   );
 
   const handleUnpinFromDockById = useCallback(
     (nodeId: string) => {
-      const next = nodes.map((n) =>
-        n.id === nodeId ? { ...n, pinned: false } : n
-      );
-      persistNodes(next);
+      patchNodeMeta(nodeId, { pinned: false });
     },
-    [nodes, persistNodes]
+    [patchNodeMeta]
   );
 
   const desktopShortcuts = useMemo(
@@ -1643,8 +1828,8 @@ export function App() {
                 lang={settings.lang}
                 layout={settings.layout}
                 refreshingIds={refreshingIds}
-                isSyncing={isSyncing}
                 autoFocusSearch={drawerOpen}
+                onOpenNativeApp={handleOpenNativeApp}
                 onNavigateFolder={(id) => {
                   setCurrentFolderId(id);
                   setSearchQuery("");
@@ -1661,9 +1846,7 @@ export function App() {
                   setBmModalMode("add-folder");
                   setBmModalOpen(true);
                 }}
-                onSyncChrome={handleSyncChromeBookmarks}
                 onRefreshAllIcons={handleRefreshAllIcons}
-                onOpenSmartImport={() => setImportModalOpen(true)}
                 onEditNode={(node) => {
                   setEditingNode(node);
                   setFolderParentOverride(undefined);
@@ -1767,7 +1950,7 @@ export function App() {
               type="button"
               onClick={() => {
                 setCtxMenu(null);
-                handleSyncChromeBookmarks();
+                reloadLiveChromeTree();
               }}
               className="flex min-h-9 w-full items-center gap-2.5 rounded-xl px-3 hover:bg-white/14 cursor-pointer"
             >

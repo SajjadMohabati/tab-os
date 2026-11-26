@@ -2,6 +2,7 @@ import type {
   BookmarkNode,
   BrowserHistoryItem,
   ChromeRootFolderPreview,
+  NodeMetaOverlay,
   RecentTabItem,
 } from "../types";
 import { INITIAL_SEED_NODES } from "./db";
@@ -914,4 +915,220 @@ export function launchAiPrompt(
   }
 
   openBookmarkUrl(fallbackUrl, openInNewTab);
+}
+
+// ============================================================================
+// NATIVE 2-WAY LIVE CHROME BOOKMARKS ENGINE (Chrome as Single Source of Truth)
+// ============================================================================
+
+export function hasChromeBookmarksApi(): boolean {
+  const c = getChromeApi();
+  return Boolean(c?.bookmarks?.getTree);
+}
+
+function resolveChromeParentId(nodeId: string | null): string {
+  if (!nodeId) return "1"; // Chrome Bookmarks Bar
+  if (nodeId.startsWith("chr_")) return nodeId.slice(4);
+  return "1";
+}
+
+/**
+ * Reads Chrome's live bookmark tree directly as the Single Source of Truth,
+ * overlaying TabOS UI metadata (HD icons, Dock pins, Desktop shortcuts, folder tint).
+ */
+export async function loadLiveChromeBookmarks(
+  metaMap: Record<string, NodeMetaOverlay>,
+  lang: "fa" | "en"
+): Promise<BookmarkNode[]> {
+  const c = getChromeApi();
+  if (!c?.bookmarks?.getTree) return [];
+
+  const tree: ChromeBookmarkTreeNode[] = await new Promise((resolve) =>
+    c.bookmarks.getTree((res: ChromeBookmarkTreeNode[]) => resolve(res || []))
+  );
+
+  const result: BookmarkNode[] = [];
+
+  const walkChildren = (
+    children: ChromeBookmarkTreeNode[],
+    parentNodeId: string | null
+  ) => {
+    children.forEach((child, idx) => {
+      const nodeId = `chr_${child.id}`;
+      const meta = metaMap[nodeId] || {};
+
+      if (child.url) {
+        if (!isSafeNavigationUrl(child.url)) return;
+        result.push({
+          id: nodeId,
+          chromeId: child.id,
+          parentId: parentNodeId,
+          type: "bookmark",
+          title: child.title || deriveTitleFromUrl(child.url),
+          url: child.url,
+          order: idx,
+          pinned: meta.pinned,
+          dockOrder: meta.dockOrder,
+          onDesktop: meta.onDesktop,
+          iconDataUrl: meta.iconDataUrl,
+          fallbackPreset: meta.fallbackPreset,
+          createdAt: idx,
+        });
+      } else if (child.children) {
+        result.push({
+          id: nodeId,
+          chromeId: child.id,
+          parentId: parentNodeId,
+          type: "folder",
+          title: child.title || (lang === "fa" ? "پوشه" : "Folder"),
+          order: idx,
+          pinned: meta.pinned,
+          dockOrder: meta.dockOrder,
+          onDesktop: meta.onDesktop,
+          accentColor: meta.accentColor,
+          createdAt: idx,
+        });
+        walkChildren(child.children, nodeId);
+      }
+    });
+  };
+
+  for (const root of tree) {
+    for (const bar of root.children || []) {
+      const children = bar.children || [];
+      if (bar.id === "1") {
+        // Bookmarks Bar items live directly at TabOS root!
+        walkChildren(children, null);
+      } else if (children.length > 0) {
+        // Other Bookmarks / Mobile Bookmarks live in their own root folder
+        const folderId = `chr_${bar.id}`;
+        const meta = metaMap[folderId] || {};
+        result.push({
+          id: folderId,
+          chromeId: bar.id,
+          parentId: null,
+          type: "folder",
+          title:
+            bar.id === "2"
+              ? lang === "fa"
+                ? "سایر بوک‌مارک‌ها"
+                : "Other Bookmarks"
+              : bar.title || "Bookmarks",
+          order: 9000 + Number(bar.id || 0),
+          pinned: meta.pinned,
+          dockOrder: meta.dockOrder,
+          onDesktop: meta.onDesktop,
+          accentColor: meta.accentColor || "#94a3b8",
+          specialVariant: bar.id === "2" ? "other-bookmarks" : undefined,
+          createdAt: 9000,
+        });
+        walkChildren(children, folderId);
+      }
+    }
+  }
+
+  return result;
+}
+
+export async function createChromeBookmark(
+  parentNodeId: string | null,
+  title: string,
+  url: string
+): Promise<string | null> {
+  const c = getChromeApi();
+  if (!c?.bookmarks?.create || !isSafeNavigationUrl(url)) return null;
+  try {
+    const created = await c.bookmarks.create({
+      parentId: resolveChromeParentId(parentNodeId),
+      title,
+      url,
+    });
+    return created?.id ? `chr_${created.id}` : null;
+  } catch {
+    return null;
+  }
+}
+
+export async function createChromeFolder(
+  parentNodeId: string | null,
+  title: string
+): Promise<string | null> {
+  const c = getChromeApi();
+  if (!c?.bookmarks?.create) return null;
+  try {
+    const created = await c.bookmarks.create({
+      parentId: resolveChromeParentId(parentNodeId),
+      title,
+    });
+    return created?.id ? `chr_${created.id}` : null;
+  } catch {
+    return null;
+  }
+}
+
+export async function updateChromeBookmarkNode(
+  chromeId: string,
+  changes: { title?: string; url?: string }
+): Promise<void> {
+  const c = getChromeApi();
+  if (!c?.bookmarks?.update) return;
+  try {
+    await c.bookmarks.update(chromeId, changes);
+  } catch {
+    // ignore
+  }
+}
+
+export async function deleteChromeBookmarkNode(
+  chromeId: string,
+  isFolder: boolean
+): Promise<void> {
+  const c = getChromeApi();
+  if (!c?.bookmarks) return;
+  try {
+    if (isFolder && c.bookmarks.removeTree) {
+      await c.bookmarks.removeTree(chromeId);
+    } else if (c.bookmarks.remove) {
+      await c.bookmarks.remove(chromeId);
+    }
+  } catch {
+    // ignore
+  }
+}
+
+export async function moveChromeBookmarkNode(
+  chromeId: string,
+  targetParentNodeId: string | null,
+  index?: number
+): Promise<void> {
+  const c = getChromeApi();
+  if (!c?.bookmarks?.move) return;
+  try {
+    const dest: { parentId: string; index?: number } = {
+      parentId: resolveChromeParentId(targetParentNodeId),
+    };
+    if (typeof index === "number" && index >= 0) {
+      dest.index = index;
+    }
+    await c.bookmarks.move(chromeId, dest);
+  } catch {
+    // ignore
+  }
+}
+
+export function subscribeChromeBookmarks(onChange: () => void): () => void {
+  const c = getChromeApi();
+  if (!c?.bookmarks) return () => {};
+  c.bookmarks.onCreated?.addListener(onChange);
+  c.bookmarks.onRemoved?.addListener(onChange);
+  c.bookmarks.onChanged?.addListener(onChange);
+  c.bookmarks.onMoved?.addListener(onChange);
+  c.bookmarks.onChildrenReordered?.addListener(onChange);
+  return () => {
+    c.bookmarks.onCreated?.removeListener(onChange);
+    c.bookmarks.onRemoved?.removeListener(onChange);
+    c.bookmarks.onChanged?.removeListener(onChange);
+    c.bookmarks.onMoved?.removeListener(onChange);
+    c.bookmarks.onChildrenReordered?.removeListener(onChange);
+  };
 }

@@ -1,7 +1,28 @@
 export type NodeType = "folder" | "bookmark";
 
+export type NativeAppId =
+  | "calculator"
+  | "notes"
+  | "sticky-notes"
+  | "devtools"
+  | "calendar"
+  | "history"
+  | "folder-tree"
+  | "focus";
+
+export interface NodeMetaOverlay {
+  pinned?: boolean;
+  dockOrder?: number;
+  onDesktop?: boolean;
+  iconDataUrl?: string;
+  fallbackPreset?: string;
+  accentColor?: string;
+}
+
 export interface BookmarkNode {
   id: string;
+  /** Underlying real Chrome Bookmark ID when synced live with chrome.bookmarks */
+  chromeId?: string;
   parentId: string | null;
   type: NodeType;
   title: string;
@@ -19,8 +40,12 @@ export interface BookmarkNode {
   fallbackPreset?: string;
   /** Optional custom tint color for folders */
   accentColor?: string;
-  /** Special visual styling for curated suggested folder or Other Bookmarks */
-  specialVariant?: "suggested" | "other-bookmarks";
+  /** Special visual styling for system folders or Other Bookmarks */
+  specialVariant?: "suggested" | "tools" | "other-bookmarks";
+  /** True for immutable TabOS system folders & native tools (never written to Chrome Bookmarks) */
+  isSystem?: boolean;
+  /** Present on native TabOS Tools (opens as a Desktop Window instead of a web tab) */
+  nativeAppId?: NativeAppId;
   createdAt: number;
 }
 
