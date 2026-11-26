@@ -7,6 +7,8 @@ export interface BookmarkNode {
   title: string;
   url?: string;
   order: number;
+  /** Independent display order inside the Bottom OS Dock */
+  dockOrder?: number;
   /** Pinned directly to the bottom OS Dock */
   pinned?: boolean;
   /** Shown as a shortcut icon on the Desktop canvas */

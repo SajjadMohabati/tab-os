@@ -1,15 +1,28 @@
+import { useEffect, useRef, useState } from "react";
 import {
   Calendar,
   Code2,
+  Folder,
   FolderTree,
   History,
   LayoutGrid,
   Timer,
 } from "lucide-react";
-import { motion } from "motion/react";
+import {
+  motion,
+  useMotionValue,
+  useSpring,
+  useTransform,
+  type MotionValue,
+} from "motion/react";
 import type { BookmarkNode } from "../types";
 import { openBookmarkUrl } from "../lib/chromeBridge";
 import { getLocale } from "../lib/i18n";
+import {
+  analyzeIconBackdrop,
+  getCachedIconBackdrop,
+  type IconBackdropResult,
+} from "../lib/iconBackdrop";
 import { cn } from "../lib/utils";
 import { BookmarkIcon } from "./BookmarkIcon";
 
@@ -24,6 +37,7 @@ interface DesktopDockProps {
   focusOpen: boolean;
   onToggleOverview: () => void;
   onOpenFolderShortcut: (folderId: string) => void;
+  onReorderPinned: (draggedId: string, targetId: string) => void;
   onToggleDevTools: () => void;
   onToggleCalendar: () => void;
   onToggleActivity: () => void;
@@ -31,7 +45,198 @@ interface DesktopDockProps {
   onToggleFocus: () => void;
 }
 
-const SPRING = { type: "spring" as const, stiffness: 460, damping: 26 };
+const BASE_SIZE = 44;
+const MAX_SIZE = 66;
+const WAVE_DISTANCE = 140;
+const SPRING_CONFIG = { mass: 0.12, stiffness: 260, damping: 18 };
+
+interface DockTileWrapperProps {
+  mouseX: MotionValue<number>;
+  label: string;
+  active?: boolean;
+  draggable?: boolean;
+  isDragOver?: boolean;
+  onClick: (e: React.MouseEvent<HTMLButtonElement>) => void;
+  onDragStart?: (e: React.DragEvent<HTMLDivElement>) => void;
+  onDragOver?: (e: React.DragEvent<HTMLDivElement>) => void;
+  onDragLeave?: () => void;
+  onDrop?: (e: React.DragEvent<HTMLDivElement>) => void;
+  onDragEnd?: () => void;
+  children: React.ReactNode;
+}
+
+/**
+ * Single macOS Dock Tile with authentic 60fps Fisheye Magnification Wave.
+ * Rises smoothly upward from a bottom-aligned baseline as the pointer glides past!
+ */
+function DockTile({
+  mouseX,
+  label,
+  active,
+  draggable,
+  isDragOver,
+  onClick,
+  onDragStart,
+  onDragOver,
+  onDragLeave,
+  onDrop,
+  onDragEnd,
+  children,
+}: DockTileWrapperProps) {
+  const ref = useRef<HTMLDivElement>(null);
+
+  const distance = useTransform(mouseX, (val) => {
+    const bounds = ref.current?.getBoundingClientRect();
+    if (!bounds || val === Infinity) return Infinity;
+    return val - (bounds.x + bounds.width / 2);
+  });
+
+  const targetSize = useTransform(
+    distance,
+    [-WAVE_DISTANCE, 0, WAVE_DISTANCE],
+    [BASE_SIZE, MAX_SIZE, BASE_SIZE]
+  );
+  const size = useSpring(targetSize, SPRING_CONFIG);
+
+  return (
+    <div
+      ref={ref}
+      draggable={draggable}
+      onDragStart={onDragStart}
+      onDragOver={onDragOver}
+      onDragLeave={onDragLeave}
+      onDrop={onDrop}
+      onDragEnd={onDragEnd}
+      className={cn(
+        "group relative flex shrink-0 flex-col items-center justify-end pb-1.5",
+        isDragOver && "before:absolute before:-start-1 before:bottom-2 before:h-10 before:w-0.5 before:rounded-full before:bg-sky-400"
+      )}
+    >
+      {/* Crisp macOS Hover Label Pill */}
+      <span className="pointer-events-none absolute -top-9 left-1/2 z-50 hidden max-w-[200px] -translate-x-1/2 translate-y-1 truncate whitespace-nowrap rounded-lg border border-white/18 bg-slate-950/92 px-2.5 py-1 text-[11px] font-semibold text-white opacity-0 shadow-xl backdrop-blur-md transition-all duration-150 group-hover:translate-y-0 group-hover:opacity-100 sm:block">
+        {label}
+      </span>
+
+      <motion.button
+        type="button"
+        aria-label={label}
+        onClick={onClick}
+        style={{ width: size, height: size }}
+        whileTap={{ scale: 0.9 }}
+        className={cn(
+          "relative flex items-center justify-center overflow-hidden rounded-[22%] shadow-[0_6px_16px_-4px_rgba(0,0,0,0.48),inset_0_1px_0.5px_rgba(255,255,255,0.38)] transition-[box-shadow] duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/70 cursor-pointer",
+          isDragOver && "ring-2 ring-sky-400"
+        )}
+      >
+        {children}
+      </motion.button>
+
+      {/* Authentic macOS Running Indicator Dot (cleanly spaced below tile!) */}
+      <span
+        aria-hidden
+        style={
+          active
+            ? {
+                backgroundColor: "var(--lg-accent)",
+                boxShadow: "0 0 8px var(--lg-accent)",
+              }
+            : undefined
+        }
+        className={cn(
+          "mt-1 h-1 w-1 rounded-full transition-all duration-200",
+          active ? "scale-100 opacity-100" : "scale-0 opacity-0"
+        )}
+      />
+    </div>
+  );
+}
+
+/**
+ * Uniform macOS Squircle Renderer for Pinned Bookmarks:
+ *  - Detects via offscreen canvas whether the icon already has a full-bleed background.
+ *  - If transparent (e.g. Gemini, ChatGPT, Telegram), automatically places it on a
+ *    high-contrast Apple Ceramic White or Sleek Obsidian tile so zero color clashes occur!
+ */
+function UniformDockBookmarkIcon({ node }: { node: BookmarkNode }) {
+  const [imgFailed, setImgFailed] = useState(false);
+  const [analysis, setAnalysis] = useState<IconBackdropResult | null>(() =>
+    getCachedIconBackdrop(node.iconDataUrl)
+  );
+
+  useEffect(() => {
+    setImgFailed(false);
+    if (!node.iconDataUrl) {
+      setAnalysis(null);
+      return;
+    }
+    const cached = getCachedIconBackdrop(node.iconDataUrl);
+    if (cached) {
+      setAnalysis(cached);
+      return;
+    }
+    let cancelled = false;
+    analyzeIconBackdrop(node.iconDataUrl).then((res) => {
+      if (!cancelled) setAnalysis(res);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [node.iconDataUrl]);
+
+  if (node.type === "folder") {
+    return (
+      <div
+        style={{
+          background:
+            "linear-gradient(180deg, rgba(56,189,248,0.28) 0%, rgba(15,23,42,0.88) 100%)",
+        }}
+        className="flex h-full w-full items-center justify-center"
+      >
+        <Folder
+          className="h-[54%] w-[54%] drop-shadow"
+          style={{ color: node.accentColor || "#38bdf8" }}
+        />
+      </div>
+    );
+  }
+
+  if (node.iconDataUrl && !imgFailed) {
+    const hasBg = analysis?.hasBackground ?? false;
+    const backdrop =
+      analysis?.backdrop || "linear-gradient(180deg, #ffffff 0%, #edf1f7 100%)";
+
+    return (
+      <div
+        style={{ background: hasBg ? "transparent" : backdrop }}
+        className={cn(
+          "flex h-full w-full items-center justify-center",
+          hasBg ? "p-0" : "p-[15%]"
+        )}
+      >
+        <img
+          src={node.iconDataUrl}
+          alt={node.title}
+          draggable={false}
+          onError={() => setImgFailed(true)}
+          className={cn(
+            "h-full w-full select-none",
+            hasBg ? "object-cover" : "object-contain"
+          )}
+        />
+      </div>
+    );
+  }
+
+  return (
+    <BookmarkIcon
+      title={node.title}
+      url={node.url}
+      fallbackPreset={node.fallbackPreset}
+      size="md"
+      className="h-full w-full rounded-none border-0"
+    />
+  );
+}
 
 export function DesktopDock({
   lang,
@@ -44,6 +249,7 @@ export function DesktopDock({
   focusOpen,
   onToggleOverview,
   onOpenFolderShortcut,
+  onReorderPinned,
   onToggleDevTools,
   onToggleCalendar,
   onToggleActivity,
@@ -51,8 +257,11 @@ export function DesktopDock({
   onToggleFocus,
 }: DesktopDockProps) {
   const t = getLocale(lang);
+  const mouseX = useMotionValue(Infinity);
+  const [draggedId, setDraggedId] = useState<string | null>(null);
+  const [dragOverId, setDragOverId] = useState<string | null>(null);
 
-  // Pure launchable apps & tools — zero overlap with Top Bar system controls!
+  // Cohesive first-party macOS App Icon tiles for core TabOS tools
   const systemApps = [
     {
       id: "devtools",
@@ -60,6 +269,8 @@ export function DesktopDock({
       label: t.dock.devTools,
       active: devToolsOpen,
       onClick: onToggleDevTools,
+      tileBg: "linear-gradient(180deg, #273043 0%, #0d111a 100%)",
+      iconColor: "#34d399",
     },
     {
       id: "calendar",
@@ -67,6 +278,8 @@ export function DesktopDock({
       label: t.dock.calendar,
       active: calendarOpen,
       onClick: onToggleCalendar,
+      tileBg: "linear-gradient(180deg, #ffffff 0%, #e8eef6 100%)",
+      iconColor: "#ef4444",
     },
     {
       id: "history",
@@ -74,6 +287,8 @@ export function DesktopDock({
       label: t.dock.historyAndTabs,
       active: activityOpen,
       onClick: onToggleActivity,
+      tileBg: "linear-gradient(180deg, #0ea5e9 0%, #0369a1 100%)",
+      iconColor: "#ffffff",
     },
     {
       id: "tree",
@@ -81,6 +296,8 @@ export function DesktopDock({
       label: t.dock.folderTree,
       active: treeOpen,
       onClick: onToggleTree,
+      tileBg: "linear-gradient(180deg, #60a5fa 0%, #2563eb 100%)",
+      iconColor: "#ffffff",
     },
     {
       id: "focus",
@@ -88,56 +305,79 @@ export function DesktopDock({
       label: t.dock.focusTimer,
       active: focusOpen,
       onClick: onToggleFocus,
+      tileBg: "linear-gradient(180deg, #fb923c 0%, #e11d48 100%)",
+      iconColor: "#ffffff",
     },
   ];
 
   return (
     <motion.nav
       aria-label={t.dock.ariaLabel}
-      initial={{ opacity: 0, y: 22, scale: 0.95 }}
+      initial={{ opacity: 0, y: 24, scale: 0.95 }}
       animate={{ opacity: 1, y: 0, scale: 1 }}
       transition={{ duration: 0.36, ease: [0.22, 1, 0.36, 1] }}
-      className="liquid-glass fixed bottom-3.5 left-1/2 z-40 flex max-w-[calc(100vw-16px)] -translate-x-1/2 select-none items-center gap-1.5 overflow-x-auto rounded-[24px] px-2.5 pt-2 pb-3 sm:overflow-visible"
+      onMouseMove={(e) => mouseX.set(e.clientX)}
+      onMouseLeave={() => mouseX.set(Infinity)}
+      className="liquid-glass fixed bottom-3 left-1/2 z-40 flex h-[66px] max-w-[calc(100vw-16px)] -translate-x-1/2 select-none items-end gap-2 overflow-x-auto rounded-[24px] px-3 pt-2 pb-0.5 sm:overflow-visible"
     >
-      {/* GNOME / macOS Launchpad App Drawer */}
-      <motion.button
-        type="button"
-        title={isOverviewOpen ? t.dock.backToDesktop : t.dock.showApps}
-        aria-label={isOverviewOpen ? t.dock.backToDesktop : t.dock.showApps}
+      {/* Launchpad / App Drawer Tile */}
+      <DockTile
+        mouseX={mouseX}
+        label={isOverviewOpen ? t.dock.backToDesktop : t.dock.showApps}
+        active={isOverviewOpen}
         onClick={onToggleOverview}
-        whileHover={{ y: -6, scale: 1.16 }}
-        whileTap={{ scale: 0.9 }}
-        transition={SPRING}
-        className={cn(
-          "group relative flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/60 cursor-pointer",
-          isOverviewOpen
-            ? "bg-white/24 text-glass-primary shadow-sm ring-1 ring-white/40"
-            : "bg-white/10 text-glass-primary hover:bg-white/20"
-        )}
       >
-        <LayoutGrid className="h-5 w-5 accent-text" />
-        {isOverviewOpen && (
-          <motion.span
-            layoutId="dock-active-overview"
-            style={{ backgroundColor: "var(--lg-accent)" }}
-            className="absolute -bottom-2 h-1 w-3 rounded-full shadow-[0_0_8px_var(--lg-accent)]"
-          />
-        )}
-        <span className="pointer-events-none absolute -top-10 left-1/2 hidden -translate-x-1/2 translate-y-1.5 whitespace-nowrap rounded-xl border border-white/20 bg-slate-950/92 px-2.5 py-1 text-[10px] font-semibold text-white opacity-0 shadow-xl backdrop-blur-md transition-all duration-150 group-hover:translate-y-0 group-hover:opacity-100 sm:block">
-          {isOverviewOpen ? t.dock.backToDesktop : t.dock.showApps}
-        </span>
-      </motion.button>
+        <div
+          style={{
+            background: "linear-gradient(180deg, #1e293b 0%, #0b1120 100%)",
+          }}
+          className="flex h-full w-full items-center justify-center"
+        >
+          <LayoutGrid className="h-[52%] w-[52%] text-sky-400 drop-shadow-[0_0_8px_rgba(56,189,248,0.55)]" />
+        </div>
+      </DockTile>
 
-      {/* Pinned Bookmarks / Apps directly on the Bottom OS Dock */}
+      {/* Pinned Bookmarks / Apps (Drag & Drop Reorderable + Uniform Smart-Backdrop Tiles) */}
       {pinnedBookmarks.length > 0 && (
         <>
-          <div className="mx-0.5 h-6 w-px shrink-0 bg-white/16" />
-          {pinnedBookmarks.slice(0, 8).map((node) => (
-            <motion.button
+          <div className="mb-3.5 h-7 w-px shrink-0 bg-white/16" />
+          {pinnedBookmarks.slice(0, 12).map((node) => (
+            <DockTile
               key={node.id}
-              type="button"
-              title={node.title}
-              aria-label={node.title}
+              mouseX={mouseX}
+              label={node.title}
+              draggable
+              isDragOver={dragOverId === node.id && draggedId !== node.id}
+              onDragStart={(e) => {
+                setDraggedId(node.id);
+                e.dataTransfer.effectAllowed = "move";
+                e.dataTransfer.setData("text/plain", node.id);
+                mouseX.set(Infinity);
+              }}
+              onDragOver={(e) => {
+                e.preventDefault();
+                e.dataTransfer.dropEffect = "move";
+                if (draggedId && draggedId !== node.id) {
+                  setDragOverId(node.id);
+                }
+              }}
+              onDragLeave={() => {
+                if (dragOverId === node.id) setDragOverId(null);
+              }}
+              onDrop={(e) => {
+                e.preventDefault();
+                const sourceId =
+                  draggedId || e.dataTransfer.getData("text/plain");
+                if (sourceId && sourceId !== node.id) {
+                  onReorderPinned(sourceId, node.id);
+                }
+                setDraggedId(null);
+                setDragOverId(null);
+              }}
+              onDragEnd={() => {
+                setDraggedId(null);
+                setDragOverId(null);
+              }}
               onClick={(e) => {
                 if (node.type === "folder") {
                   onOpenFolderShortcut(node.id);
@@ -145,60 +385,36 @@ export function DesktopDock({
                   openBookmarkUrl(node.url, e.metaKey || e.ctrlKey);
                 }
               }}
-              whileHover={{ y: -7, scale: 1.18 }}
-              whileTap={{ scale: 0.9 }}
-              transition={SPRING}
-              className="group relative flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/60 cursor-pointer"
             >
-              <BookmarkIcon
-                title={node.title}
-                url={node.url}
-                iconDataUrl={node.iconDataUrl}
-                fallbackPreset={node.fallbackPreset}
-                size="sm"
-                className="h-9 w-9"
-              />
-              <span className="pointer-events-none absolute -top-10 left-1/2 hidden max-w-[200px] -translate-x-1/2 translate-y-1.5 truncate rounded-xl border border-white/20 bg-slate-950/92 px-2.5 py-1 text-[10px] font-semibold text-white opacity-0 shadow-xl backdrop-blur-md transition-all duration-150 group-hover:translate-y-0 group-hover:opacity-100 sm:block">
-                {node.title}
-              </span>
-            </motion.button>
+              <UniformDockBookmarkIcon node={node} />
+            </DockTile>
           ))}
         </>
       )}
 
-      <div className="mx-0.5 h-6 w-px shrink-0 bg-white/16" />
+      <div className="mb-3.5 h-7 w-px shrink-0 bg-white/16" />
 
-      {/* Core OS Tools */}
+      {/* Core OS System Tools (Uniform macOS App Tiles) */}
       {systemApps.map((item) => {
         const Icon = item.icon;
         return (
-          <motion.button
+          <DockTile
             key={item.id}
-            type="button"
-            title={item.label}
-            aria-label={item.label}
+            mouseX={mouseX}
+            label={item.label}
+            active={item.active}
             onClick={item.onClick}
-            whileHover={{ y: -6, scale: 1.16 }}
-            whileTap={{ scale: 0.9 }}
-            transition={SPRING}
-            className={cn(
-              "group relative flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/60 cursor-pointer",
-              item.active
-                ? "bg-white/22 text-glass-primary shadow-sm ring-1 ring-white/40"
-                : "text-glass-secondary hover:bg-white/12 hover:text-glass-primary"
-            )}
           >
-            <Icon className={cn("h-5 w-5", item.active && "accent-text")} />
-            {item.active && (
-              <span
-                style={{ backgroundColor: "var(--lg-accent)" }}
-                className="absolute -bottom-2 h-1 w-2 rounded-full shadow-[0_0_8px_var(--lg-accent)]"
+            <div
+              style={{ background: item.tileBg }}
+              className="flex h-full w-full items-center justify-center"
+            >
+              <Icon
+                style={{ color: item.iconColor }}
+                className="h-[52%] w-[52%] drop-shadow-xs"
               />
-            )}
-            <span className="pointer-events-none absolute -top-10 left-1/2 hidden -translate-x-1/2 translate-y-1.5 whitespace-nowrap rounded-xl border border-white/20 bg-slate-950/92 px-2.5 py-1 text-[10px] font-semibold text-white opacity-0 shadow-xl backdrop-blur-md transition-all duration-150 group-hover:translate-y-0 group-hover:opacity-100 sm:block">
-              {item.label}
-            </span>
-          </motion.button>
+            </div>
+          </DockTile>
         );
       })}
     </motion.nav>

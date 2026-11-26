@@ -983,8 +983,34 @@ export function App() {
   };
 
   const pinnedDockNodes = useMemo(
-    () => nodes.filter((n) => n.pinned).sort((a, b) => a.order - b.order),
+    () =>
+      nodes
+        .filter((n) => n.pinned)
+        .sort(
+          (a, b) =>
+            (a.dockOrder ?? a.order) - (b.dockOrder ?? b.order) ||
+            a.createdAt - b.createdAt
+        ),
     [nodes]
+  );
+
+  const handleReorderPinnedDock = useCallback(
+    (draggedId: string, targetId: string) => {
+      if (draggedId === targetId) return;
+      const ordered = [...pinnedDockNodes];
+      const fromIdx = ordered.findIndex((n) => n.id === draggedId);
+      const toIdx = ordered.findIndex((n) => n.id === targetId);
+      if (fromIdx < 0 || toIdx < 0) return;
+      const [moved] = ordered.splice(fromIdx, 1);
+      ordered.splice(toIdx, 0, moved);
+      const dockOrderMap = new Map<string, number>();
+      ordered.forEach((item, idx) => dockOrderMap.set(item.id, idx));
+      const next = nodes.map((n) =>
+        dockOrderMap.has(n.id) ? { ...n, dockOrder: dockOrderMap.get(n.id) } : n
+      );
+      persistNodes(next);
+    },
+    [nodes, pinnedDockNodes, persistNodes]
   );
 
   const desktopShortcuts = useMemo(
@@ -1751,6 +1777,7 @@ export function App() {
           setCurrentFolderId(folderId);
           scrollToOverview();
         }}
+        onReorderPinned={handleReorderPinnedDock}
         onToggleDevTools={() => {
           setDevInitialTool(undefined);
           setDevToolsOpen((v) => !v);
