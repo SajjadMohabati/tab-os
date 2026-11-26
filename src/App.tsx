@@ -170,6 +170,8 @@ export function App() {
   const [isGroupCollapsed, setIsGroupCollapsed] = useState(false);
 
   const queuedHdRef = useRef<Set<string>>(new Set());
+  const drawerSectionRef = useRef<HTMLElement | null>(null);
+  const wheelCooldownRef = useRef<number>(0);
 
   const loc = getLocale(settings.lang);
 
@@ -1100,7 +1102,6 @@ export function App() {
 
   const handleDesktopWheel = (e: React.WheelEvent<HTMLDivElement>) => {
     if (
-      drawerOpen ||
       bmModalOpen ||
       importModalOpen ||
       studioModalOpen ||
@@ -1112,9 +1113,22 @@ export function App() {
     ) {
       return;
     }
-    // Scrolling down on the Desktop smoothly opens the GNOME App Drawer!
-    if (e.deltaY > 28) {
+    if (Date.now() < wheelCooldownRef.current) return;
+
+    // Scrolling down on Desktop smoothly opens the GNOME App Drawer
+    if (!drawerOpen && e.deltaY > 24) {
+      wheelCooldownRef.current = Date.now() + 420;
       setDrawerOpen(true);
+      return;
+    }
+
+    // Scrolling back up at the top of App Drawer smoothly returns to Desktop!
+    if (drawerOpen && e.deltaY < -24) {
+      const scrollTop = drawerSectionRef.current?.scrollTop ?? 0;
+      if (scrollTop <= 2) {
+        wheelCooldownRef.current = Date.now() + 420;
+        setDrawerOpen(false);
+      }
     }
   };
 
@@ -1520,6 +1534,7 @@ export function App() {
       <AnimatePresence>
         {drawerOpen && (
           <motion.section
+            ref={drawerSectionRef}
             initial={{ opacity: 0, scale: 0.95, y: 18 }}
             animate={{ opacity: 1, scale: 1, y: 0 }}
             exit={{ opacity: 0, scale: 0.96, y: 14 }}

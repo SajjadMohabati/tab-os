@@ -97,7 +97,7 @@ export function DesktopDock({
       initial={{ opacity: 0, y: 22, scale: 0.95 }}
       animate={{ opacity: 1, y: 0, scale: 1 }}
       transition={{ duration: 0.36, ease: [0.22, 1, 0.36, 1] }}
-      className="liquid-glass fixed bottom-3.5 left-1/2 z-40 flex max-w-[calc(100vw-16px)] -translate-x-1/2 select-none items-center gap-1.5 overflow-x-auto rounded-[24px] px-2.5 py-2 sm:overflow-visible"
+      className="liquid-glass fixed bottom-3.5 left-1/2 z-40 flex max-w-[calc(100vw-16px)] -translate-x-1/2 select-none items-center gap-1.5 overflow-x-auto rounded-[24px] px-2.5 pt-2 pb-3 sm:overflow-visible"
     >
       {/* GNOME / macOS Launchpad App Drawer */}
       <motion.button
@@ -120,7 +120,7 @@ export function DesktopDock({
           <motion.span
             layoutId="dock-active-overview"
             style={{ backgroundColor: "var(--lg-accent)" }}
-            className="absolute -bottom-1 h-1 w-2.5 rounded-full shadow-[0_0_8px_var(--lg-accent)]"
+            className="absolute -bottom-2 h-1 w-3 rounded-full shadow-[0_0_8px_var(--lg-accent)]"
           />
         )}
         <span className="pointer-events-none absolute -top-10 left-1/2 hidden -translate-x-1/2 translate-y-1.5 whitespace-nowrap rounded-xl border border-white/20 bg-slate-950/92 px-2.5 py-1 text-[10px] font-semibold text-white opacity-0 shadow-xl backdrop-blur-md transition-all duration-150 group-hover:translate-y-0 group-hover:opacity-100 sm:block">
@@ -192,7 +192,7 @@ export function DesktopDock({
             {item.active && (
               <span
                 style={{ backgroundColor: "var(--lg-accent)" }}
-                className="absolute -bottom-1 h-1 w-1.5 rounded-full shadow-[0_0_8px_var(--lg-accent)]"
+                className="absolute -bottom-2 h-1 w-2 rounded-full shadow-[0_0_8px_var(--lg-accent)]"
               />
             )}
             <span className="pointer-events-none absolute -top-10 left-1/2 hidden -translate-x-1/2 translate-y-1.5 whitespace-nowrap rounded-xl border border-white/20 bg-slate-950/92 px-2.5 py-1 text-[10px] font-semibold text-white opacity-0 shadow-xl backdrop-blur-md transition-all duration-150 group-hover:translate-y-0 group-hover:opacity-100 sm:block">
