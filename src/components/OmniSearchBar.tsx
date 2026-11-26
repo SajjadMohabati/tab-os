@@ -2,7 +2,6 @@ import { useMemo, useRef, useState } from "react";
 import {
   Check,
   ChevronDown,
-  Globe,
   Plus,
   Search,
   Sparkles,
@@ -22,6 +21,12 @@ import { EngineLogo } from "./EngineLogo";
 
 interface OmniSearchBarProps {
   lang: "fa" | "en";
+  /**
+   * "combined"    -> Search Mode + Ask AI Mode with Shift+Enter opposite-mode trigger
+   * "ai-only"     -> Ultra-minimal standalone AI prompt box
+   * "search-only" -> Ultra-minimal standalone Web Search box
+   */
+  variant?: "combined" | "ai-only" | "search-only";
   searchMode: "search" | "ai";
   defaultSearchId: string;
   defaultAiId: string;
@@ -35,6 +40,7 @@ interface OmniSearchBarProps {
 
 export function OmniSearchBar({
   lang,
+  variant = "combined",
   searchMode,
   defaultSearchId,
   defaultAiId,
@@ -48,13 +54,12 @@ export function OmniSearchBar({
   const t = getLocale(lang);
   const [query, setQuery] = useState("");
   const [pickerOpen, setPickerOpen] = useState(false);
-  const [pickerTab, setPickerTab] = useState<SearchEngineCategory>(
-    searchMode === "ai" ? "ai" : "global"
+  const [searchRegionTab, setSearchRegionTab] = useState<"global" | "iranian">(
+    "global"
   );
   const [addingCustom, setAddingCustom] = useState(false);
   const [customName, setCustomName] = useState("");
   const [customUrl, setCustomUrl] = useState("");
-  const [customCat, setCustomCat] = useState<SearchEngineCategory>("global");
   const inputRef = useRef<HTMLInputElement>(null);
 
   const allEngines = useMemo(
@@ -62,7 +67,6 @@ export function OmniSearchBar({
     [customEngines]
   );
 
-  // Separate persistent defaults for Search Mode and Ask (AI) Mode
   const defaultSearchEngine = useMemo(
     () =>
       allEngines.find(
@@ -78,7 +82,13 @@ export function OmniSearchBar({
     [allEngines, defaultAiId]
   );
 
-  const isAiMode = searchMode === "ai";
+  const isAiMode =
+    variant === "ai-only"
+      ? true
+      : variant === "search-only"
+        ? false
+        : searchMode === "ai";
+
   const activeEngine = isAiMode ? defaultAiEngine : defaultSearchEngine;
   const oppositeEngine = isAiMode ? defaultSearchEngine : defaultAiEngine;
 
@@ -100,21 +110,21 @@ export function OmniSearchBar({
     runEngine(activeEngine, false);
   };
 
-  // Shift+Enter -> always triggers the OPPOSITE mode's default engine!
+  // Shift+Enter -> in combined mode, triggers the OPPOSITE mode's default engine
   const handleKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
-    if (e.key === "Enter" && e.shiftKey) {
+    if (variant === "combined" && e.key === "Enter" && e.shiftKey) {
       e.preventDefault();
       runEngine(oppositeEngine, false);
     }
   };
 
-  const handleSelectFromPicker = (eng: SearchEngineItem) => {
+  const handleSelectEngine = (eng: SearchEngineItem) => {
     if (eng.category === "ai") {
       onSelectDefaultAi(eng.id);
-      onChangeSearchMode("ai");
+      if (variant === "combined") onChangeSearchMode("ai");
     } else {
       onSelectDefaultSearch(eng.id);
-      onChangeSearchMode("search");
+      if (variant === "combined") onChangeSearchMode("search");
     }
     setPickerOpen(false);
     inputRef.current?.focus();
@@ -129,22 +139,21 @@ export function OmniSearchBar({
       ? cleaned
       : `${cleaned}${cleaned.includes("?") ? "&q=%s" : "?q=%s"}`;
 
+    const category: SearchEngineCategory = isAiMode ? "ai" : searchRegionTab;
     const created: SearchEngineItem = {
       id: uid("eng"),
       name,
-      category: customCat,
+      category,
       urlTemplate,
       badge: name.slice(0, 2).toUpperCase(),
-      color: customCat === "ai" ? "#34d399" : "#38bdf8",
+      color: category === "ai" ? "#34d399" : "#38bdf8",
       isCustom: true,
     };
     onAddCustomEngine(created);
-    if (customCat === "ai") {
+    if (category === "ai") {
       onSelectDefaultAi(created.id);
-      onChangeSearchMode("ai");
     } else {
       onSelectDefaultSearch(created.id);
-      onChangeSearchMode("search");
     }
     setCustomName("");
     setCustomUrl("");
@@ -152,66 +161,90 @@ export function OmniSearchBar({
     setPickerOpen(false);
   };
 
-  const tabEngines = allEngines.filter((e) => e.category === pickerTab);
-  const quickAiPills = allEngines
-    .filter((e) => e.category === "ai")
-    .slice(0, 5);
+  // Completely separated engine lists: AI picker NEVER shows Search Engines, and vice versa!
+  const visibleEngines = useMemo(() => {
+    if (isAiMode) {
+      return allEngines.filter((e) => e.category === "ai");
+    }
+    return allEngines.filter((e) => e.category === searchRegionTab);
+  }, [allEngines, isAiMode, searchRegionTab]);
+
+  const placeholderText =
+    variant === "ai-only"
+      ? fmt(t.search.minimalAiPlaceholder, { name: activeEngine.name })
+      : variant === "search-only"
+        ? fmt(t.search.minimalSearchPlaceholder, { name: activeEngine.name })
+        : isAiMode
+          ? fmt(t.search.askPlaceholder, {
+              name: activeEngine.name,
+              other: oppositeEngine.name,
+            })
+          : fmt(t.search.searchPlaceholder, {
+              name: activeEngine.name,
+              other: oppositeEngine.name,
+            });
 
   return (
     <div className="flex w-full max-w-2xl flex-col items-center gap-2.5">
-      {/* Compact Segmented Mode Switcher: Search Mode | Ask AI Mode */}
-      <div className="liquid-glass inline-flex select-none items-center gap-1 rounded-full p-1">
-        <button
-          type="button"
-          onClick={() => {
-            onChangeSearchMode("search");
-            inputRef.current?.focus();
-          }}
-          className={cn(
-            "inline-flex h-7 items-center gap-1.5 rounded-full px-3 text-[11px] font-bold transition-all duration-150 cursor-pointer",
-            !isAiMode
-              ? "bg-white/22 text-glass-primary shadow-sm ring-1 ring-white/30"
-              : "text-glass-muted hover:text-glass-primary"
-          )}
-        >
-          <Search className="h-3 w-3 accent-text" />
-          <span>{t.search.modeSearch}</span>
-          <span className="hidden opacity-65 sm:inline">
-            · {defaultSearchEngine.name}
-          </span>
-        </button>
+      {/* Compact Segmented Mode Switcher — ONLY in Combined Widget */}
+      {variant === "combined" && (
+        <div className="liquid-glass inline-flex select-none items-center gap-1 rounded-full p-1">
+          <button
+            type="button"
+            onClick={() => {
+              onChangeSearchMode("search");
+              inputRef.current?.focus();
+            }}
+            className={cn(
+              "inline-flex h-7 items-center gap-1.5 rounded-full px-3 text-[11px] font-bold transition-all duration-150 cursor-pointer",
+              !isAiMode
+                ? "bg-white/22 text-glass-primary shadow-sm ring-1 ring-white/30"
+                : "text-glass-muted hover:text-glass-primary"
+            )}
+          >
+            <Search className="h-3 w-3 accent-text" />
+            <span>{t.search.modeSearch}</span>
+            <span className="hidden opacity-65 sm:inline">
+              · {defaultSearchEngine.name}
+            </span>
+          </button>
 
-        <button
-          type="button"
-          onClick={() => {
-            onChangeSearchMode("ai");
-            inputRef.current?.focus();
-          }}
-          className={cn(
-            "inline-flex h-7 items-center gap-1.5 rounded-full px-3 text-[11px] font-bold transition-all duration-150 cursor-pointer",
-            isAiMode
-              ? "bg-white/22 text-glass-primary shadow-sm ring-1 ring-white/30"
-              : "text-glass-muted hover:text-glass-primary"
-          )}
-        >
-          <Sparkles className="h-3 w-3 accent-text" />
-          <span>{t.search.modeAsk}</span>
-          <span className="hidden opacity-65 sm:inline">
-            · {defaultAiEngine.name}
-          </span>
-        </button>
-      </div>
+          <button
+            type="button"
+            onClick={() => {
+              onChangeSearchMode("ai");
+              inputRef.current?.focus();
+            }}
+            className={cn(
+              "inline-flex h-7 items-center gap-1.5 rounded-full px-3 text-[11px] font-bold transition-all duration-150 cursor-pointer",
+              isAiMode
+                ? "bg-white/22 text-glass-primary shadow-sm ring-1 ring-white/30"
+                : "text-glass-muted hover:text-glass-primary"
+            )}
+          >
+            <Sparkles className="h-3 w-3 accent-text" />
+            <span>{t.search.modeAsk}</span>
+            <span className="hidden opacity-65 sm:inline">
+              · {defaultAiEngine.name}
+            </span>
+          </button>
+        </div>
+      )}
 
-      {/* Main Liquid Glass Search & Ask-AI Pill */}
+      {/* Main Liquid Glass Pill */}
       <form onSubmit={handleSubmit} className="w-full">
         <div className="liquid-glass flex items-center gap-1.5 rounded-full p-1.5 ps-2 transition-all duration-200 focus-within:ring-2 focus-within:ring-white/30 focus-within:shadow-[0_0_38px_-10px_color-mix(in_srgb,var(--lg-accent)_45%,transparent)]">
-          {/* Active Engine / AI Switcher Popover */}
+          {/* Separated Sleek macOS / Raycast Engine Picker Popover */}
           <Popover.Root
             open={pickerOpen}
             onOpenChange={(open) => {
               if (open) {
-                setPickerTab(isAiMode ? "ai" : "global");
                 setAddingCustom(false);
+                if (!isAiMode && defaultSearchEngine.category === "iranian") {
+                  setSearchRegionTab("iranian");
+                } else if (!isAiMode) {
+                  setSearchRegionTab("global");
+                }
               }
               setPickerOpen(open);
             }}
@@ -220,7 +253,7 @@ export function OmniSearchBar({
               <button
                 type="button"
                 title={t.search.switchTooltip}
-                className="liquid-pill flex h-10 shrink-0 items-center gap-2 rounded-full px-2.5 text-xs font-bold text-glass-primary cursor-pointer"
+                className="liquid-pill flex h-10 shrink-0 items-center gap-2 rounded-full px-2.5 text-xs font-bold text-glass-primary outline-none cursor-pointer"
               >
                 <EngineLogo engine={activeEngine} size="sm" />
                 <span className="hidden max-w-[96px] truncate sm:inline">
@@ -233,50 +266,79 @@ export function OmniSearchBar({
             <Popover.Portal>
               <Popover.Content
                 sideOffset={10}
+                collisionPadding={24}
                 align="start"
+                onOpenAutoFocus={(e) => e.preventDefault()}
                 dir={lang === "fa" ? "rtl" : "ltr"}
-                className="liquid-glass-modal z-50 w-[calc(100vw-24px)] max-w-md rounded-[26px] p-3.5 text-glass-primary shadow-2xl outline-none"
+                className="z-50 w-[calc(100vw-28px)] max-w-[348px] rounded-[22px] border border-black/10 bg-white/96 p-3 text-glass-primary shadow-[0_24px_64px_-12px_rgba(0,0,0,0.45)] backdrop-blur-3xl outline-none dark:border-white/12 dark:bg-[#0b0f1a]/96 dark:shadow-[0_28px_72px_-12px_rgba(0,0,0,0.88)]"
               >
-                {/* 3 Separated Category Tabs: AI | Global Search | Iranian Search */}
-                <div className="mb-3 grid grid-cols-3 gap-1 rounded-2xl bg-black/20 p-1">
-                  {(
-                    [
-                      { id: "ai", label: t.search.tabAi },
-                      { id: "global", label: t.search.tabGlobal },
-                      { id: "iranian", label: t.search.tabIranian },
-                    ] as const
-                  ).map((tb) => (
-                    <button
-                      key={tb.id}
-                      type="button"
-                      onClick={() => {
-                        setPickerTab(tb.id);
-                        setAddingCustom(false);
-                      }}
-                      className={cn(
-                        "min-h-9 rounded-xl text-[11px] font-bold outline-none transition-all focus-visible:ring-1 focus-visible:ring-white/40 cursor-pointer",
-                        pickerTab === tb.id && !addingCustom
-                          ? "bg-white/22 text-glass-primary shadow-sm"
-                          : "text-glass-muted hover:text-glass-primary"
-                      )}
-                    >
-                      {tb.label}
-                    </button>
-                  ))}
+                {/* Clean Header: Separate AI Title OR Global/Iranian Toggle + subtle + button */}
+                <div className="mb-2.5 flex items-center justify-between gap-2">
+                  {isAiMode ? (
+                    <div className="flex items-center gap-1.5 px-1 text-[11px] font-bold uppercase tracking-wider text-glass-muted">
+                      <Sparkles className="h-3.5 w-3.5 accent-text" />
+                      <span>{t.search.pickAiTitle}</span>
+                    </div>
+                  ) : (
+                    <div className="inline-flex rounded-xl bg-black/8 p-0.5 dark:bg-white/6">
+                      {(
+                        [
+                          { id: "global", label: t.search.catGlobal },
+                          { id: "iranian", label: t.search.catIranian },
+                        ] as const
+                      ).map((tab) => (
+                        <button
+                          key={tab.id}
+                          type="button"
+                          onClick={() => {
+                            setSearchRegionTab(tab.id);
+                            setAddingCustom(false);
+                          }}
+                          className={cn(
+                            "h-7 rounded-[10px] px-3 text-[11px] font-bold outline-none transition-all cursor-pointer",
+                            searchRegionTab === tab.id && !addingCustom
+                              ? "bg-white text-slate-950 shadow-xs dark:bg-white/18 dark:text-white"
+                              : "text-glass-muted hover:text-glass-primary"
+                          )}
+                        >
+                          {tab.label}
+                        </button>
+                      ))}
+                    </div>
+                  )}
+
+                  <button
+                    type="button"
+                    onClick={() => setAddingCustom((v) => !v)}
+                    title={t.search.addCustomBtn}
+                    className={cn(
+                      "flex h-7 w-7 items-center justify-center rounded-full outline-none transition-colors cursor-pointer",
+                      addingCustom
+                        ? "bg-white/18 text-glass-primary"
+                        : "text-glass-muted hover:bg-black/8 hover:text-glass-primary dark:hover:bg-white/10"
+                    )}
+                  >
+                    {addingCustom ? (
+                      <X className="h-3.5 w-3.5" />
+                    ) : (
+                      <Plus className="h-3.5 w-3.5" />
+                    )}
+                  </button>
                 </div>
 
                 {addingCustom ? (
                   <form
                     onSubmit={handleAddCustom}
-                    className="flex flex-col gap-2.5"
+                    className="flex flex-col gap-2 pt-0.5"
                   >
                     <input
                       type="text"
                       required
+                      autoFocus
                       value={customName}
                       onChange={(e) => setCustomName(e.target.value)}
                       placeholder={t.search.customNamePlaceholder}
-                      className="liquid-input h-10 rounded-xl px-3 text-xs outline-none"
+                      className="liquid-input h-9 rounded-xl px-3 text-xs outline-none"
                     />
                     <input
                       type="text"
@@ -285,134 +347,88 @@ export function OmniSearchBar({
                       value={customUrl}
                       onChange={(e) => setCustomUrl(e.target.value)}
                       placeholder={t.search.customUrlPlaceholder}
-                      className="liquid-input h-10 rounded-xl px-3 font-mono text-xs outline-none"
+                      className="liquid-input h-9 rounded-xl px-3 font-mono text-xs outline-none"
                     />
-                    <div className="grid grid-cols-3 gap-1.5">
-                      {(
-                        [
-                          { id: "ai", label: t.search.catAi },
-                          { id: "global", label: t.search.catGlobal },
-                          { id: "iranian", label: t.search.catIranian },
-                        ] as const
-                      ).map((c) => (
-                        <button
-                          key={c.id}
-                          type="button"
-                          onClick={() => setCustomCat(c.id)}
-                          className={cn(
-                            "liquid-pill min-h-9 rounded-xl text-[11px] font-bold cursor-pointer",
-                            customCat === c.id && "bg-white/25 ring-1 ring-white"
-                          )}
-                        >
-                          {c.label}
-                        </button>
-                      ))}
-                    </div>
-                    <p className="text-[10px] text-glass-muted">
+                    <p className="px-0.5 text-[10px] text-glass-muted">
                       {t.search.customHint}
                     </p>
-                    <div className="flex justify-end gap-2 pt-1">
+                    <div className="flex justify-end gap-1.5 pt-1">
                       <button
                         type="button"
                         onClick={() => setAddingCustom(false)}
-                        className="liquid-pill min-h-9 rounded-full px-3.5 text-xs font-bold cursor-pointer"
+                        className="h-8 rounded-full px-3 text-xs font-semibold text-glass-muted hover:bg-white/10 cursor-pointer"
                       >
                         {t.common.cancel}
                       </button>
                       <button
                         type="submit"
                         style={{ backgroundColor: "var(--lg-accent)" }}
-                        className="min-h-9 rounded-full px-4 text-xs font-extrabold text-slate-950 cursor-pointer"
+                        className="h-8 rounded-full px-4 text-xs font-bold text-slate-950 cursor-pointer"
                       >
                         {t.common.save}
                       </button>
                     </div>
                   </form>
                 ) : (
-                  <>
-                    <div className="glass-scroll grid max-h-64 grid-cols-2 gap-1.5 overflow-y-auto pe-0.5">
-                      {tabEngines.map((eng) => {
-                        const isModeDefault =
-                          eng.id === defaultSearchEngine.id ||
-                          eng.id === defaultAiEngine.id;
-                        return (
-                          <div
-                            key={eng.id}
-                            onClick={() => handleSelectFromPicker(eng)}
-                            className={cn(
-                              "group flex min-h-11 items-center justify-between gap-2 rounded-2xl px-2.5 py-2 transition-all cursor-pointer",
-                              isModeDefault
-                                ? "bg-white/20 ring-1 ring-white/40"
-                                : "bg-white/6 hover:bg-white/14"
-                            )}
+                  /* Crisp 3-Column Icon-Tile Grid (Zero Scroll, Zero Bloat) */
+                  <div className="grid grid-cols-3 gap-1.5">
+                    {visibleEngines.map((eng) => {
+                      const isSelected = eng.id === activeEngine.id;
+                      return (
+                        <div
+                          key={eng.id}
+                          onClick={() => handleSelectEngine(eng)}
+                          className={cn(
+                            "group relative flex flex-col items-center justify-center gap-1.5 rounded-2xl px-2 py-2.5 text-center transition-all duration-150 active:scale-95 cursor-pointer",
+                            isSelected
+                              ? "bg-black/8 ring-1 ring-black/15 dark:bg-white/14 dark:ring-white/30"
+                              : "bg-black/[0.03] hover:bg-black/7 dark:bg-white/[0.04] dark:hover:bg-white/10"
+                          )}
+                        >
+                          {isSelected && (
+                            <span
+                              style={{ backgroundColor: "var(--lg-accent)" }}
+                              className="absolute end-2 top-2 flex h-3.5 w-3.5 items-center justify-center rounded-full text-slate-950"
+                            >
+                              <Check className="h-2.5 w-2.5 stroke-[3]" />
+                            </span>
+                          )}
+                          {eng.isCustom && (
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                onDeleteCustomEngine(eng.id);
+                              }}
+                              className="absolute start-1.5 top-1.5 flex h-5 w-5 items-center justify-center rounded-full text-rose-400 opacity-0 hover:bg-rose-500/20 group-hover:opacity-100 cursor-pointer"
+                            >
+                              <Trash2 className="h-2.5 w-2.5" />
+                            </button>
+                          )}
+                          <EngineLogo engine={eng} size="md" />
+                          <span
+                            dir="ltr"
+                            className="w-full truncate text-[11px] font-semibold text-glass-primary"
                           >
-                            <div className="flex min-w-0 items-center gap-2">
-                              <EngineLogo engine={eng} size="sm" />
-                              <span
-                                dir="ltr"
-                                className="truncate text-xs font-bold text-glass-primary"
-                              >
-                                {eng.name}
-                              </span>
-                            </div>
-
-                            <div className="flex shrink-0 items-center gap-1">
-                              {isModeDefault && (
-                                <Check className="h-3.5 w-3.5 accent-text" />
-                              )}
-                              {eng.isCustom && (
-                                <button
-                                  type="button"
-                                  onClick={(e) => {
-                                    e.stopPropagation();
-                                    onDeleteCustomEngine(eng.id);
-                                  }}
-                                  className="flex h-6 w-6 items-center justify-center rounded-full text-rose-400 opacity-0 hover:bg-rose-500/20 group-hover:opacity-100 cursor-pointer"
-                                >
-                                  <Trash2 className="h-3 w-3" />
-                                </button>
-                              )}
-                            </div>
-                          </div>
-                        );
-                      })}
-                    </div>
-
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setCustomCat(pickerTab);
-                        setAddingCustom(true);
-                      }}
-                      className="liquid-pill mt-3 flex min-h-10 w-full items-center justify-center gap-1.5 rounded-2xl text-xs font-bold text-glass-primary cursor-pointer"
-                    >
-                      <Plus className="h-3.5 w-3.5 accent-text" />
-                      <span>{t.search.addCustomBtn}</span>
-                    </button>
-                  </>
+                            {eng.name}
+                          </span>
+                        </div>
+                      );
+                    })}
+                  </div>
                 )}
               </Popover.Content>
             </Popover.Portal>
           </Popover.Root>
 
-          {/* Search / AI Prompt Input */}
+          {/* Prompt / Search Input */}
           <input
             ref={inputRef}
             type="text"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             onKeyDown={handleKeyDown}
-            placeholder={
-              isAiMode
-                ? fmt(t.search.askPlaceholder, {
-                    name: activeEngine.name,
-                    other: oppositeEngine.name,
-                  })
-                : fmt(t.search.searchPlaceholder, {
-                    name: activeEngine.name,
-                    other: oppositeEngine.name,
-                  })
-            }
+            placeholder={placeholderText}
             className="h-10 w-full bg-transparent px-2 text-sm font-medium text-glass-primary placeholder:text-glass-muted outline-none"
           />
 
@@ -428,24 +444,29 @@ export function OmniSearchBar({
                 <X className="h-4 w-4" />
               </button>
 
-              {/* Opposite-mode one-click button (mirrors Shift+Enter!) */}
-              <button
-                type="button"
-                onClick={() => runEngine(oppositeEngine, false)}
-                title={
-                  isAiMode
-                    ? fmt(t.search.searchTooltip, { name: oppositeEngine.name })
-                    : fmt(t.search.askTooltip, { name: oppositeEngine.name })
-                }
-                className="liquid-pill inline-flex h-9 items-center gap-1.5 rounded-full px-3 text-xs font-bold text-glass-primary cursor-pointer"
-              >
-                <EngineLogo
-                  engine={oppositeEngine}
-                  size="sm"
-                  className="h-4 w-4"
-                />
-                <span className="hidden sm:inline">{oppositeEngine.name}</span>
-              </button>
+              {variant === "combined" && (
+                <button
+                  type="button"
+                  onClick={() => runEngine(oppositeEngine, false)}
+                  title={
+                    isAiMode
+                      ? fmt(t.search.searchTooltip, {
+                          name: oppositeEngine.name,
+                        })
+                      : fmt(t.search.askTooltip, { name: oppositeEngine.name })
+                  }
+                  className="liquid-pill inline-flex h-9 items-center gap-1.5 rounded-full px-3 text-xs font-bold text-glass-primary cursor-pointer"
+                >
+                  <EngineLogo
+                    engine={oppositeEngine}
+                    size="sm"
+                    className="h-4 w-4"
+                  />
+                  <span className="hidden sm:inline">
+                    {oppositeEngine.name}
+                  </span>
+                </button>
+              )}
 
               <button
                 type="submit"
@@ -477,49 +498,6 @@ export function OmniSearchBar({
           )}
         </div>
       </form>
-
-      {/* Direct Ask-AI Quick Pills with Real Brand Logos */}
-      <div className="flex flex-wrap items-center justify-center gap-1.5">
-        {quickAiPills.map((ai) => {
-          const selected = isAiMode && defaultAiEngine.id === ai.id;
-          return (
-            <button
-              key={ai.id}
-              type="button"
-              onClick={() => {
-                if (query.trim()) {
-                  runEngine(ai, false);
-                } else {
-                  onSelectDefaultAi(ai.id);
-                  onChangeSearchMode("ai");
-                  inputRef.current?.focus();
-                }
-              }}
-              className={cn(
-                "liquid-pill inline-flex h-8 items-center gap-1.5 rounded-full px-2.5 text-[11px] font-semibold transition-all cursor-pointer",
-                selected
-                  ? "bg-white/22 text-glass-primary ring-1 ring-white/45"
-                  : "text-glass-secondary hover:text-glass-primary"
-              )}
-            >
-              <EngineLogo engine={ai} size="sm" className="h-4 w-4" />
-              <span dir="ltr">{ai.name}</span>
-            </button>
-          );
-        })}
-
-        <button
-          type="button"
-          onClick={() => {
-            setPickerTab("global");
-            setPickerOpen(true);
-          }}
-          className="liquid-pill inline-flex h-8 items-center gap-1 rounded-full px-2.5 text-[11px] font-semibold text-glass-muted hover:text-glass-primary cursor-pointer"
-        >
-          <Globe className="h-3 w-3" />
-          <span>{t.search.allEngines}</span>
-        </button>
-      </div>
     </div>
   );
 }

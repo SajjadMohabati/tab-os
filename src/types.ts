@@ -129,7 +129,13 @@ export interface ClockConfig {
   customGreeting: string;
 }
 
-export type DesktopWidgetType = "clock" | "search" | "calendar" | "activity";
+export type DesktopWidgetType =
+  | "clock"
+  | "search"
+  | "ai-search"
+  | "web-search"
+  | "calendar"
+  | "activity";
 
 export interface DesktopWidgetItem {
   id: string;

@@ -1041,7 +1041,17 @@ export function App() {
               );
             }
 
-            if (widget.type === "search") {
+            if (
+              widget.type === "search" ||
+              widget.type === "ai-search" ||
+              widget.type === "web-search"
+            ) {
+              const searchVariant =
+                widget.type === "ai-search"
+                  ? "ai-only"
+                  : widget.type === "web-search"
+                    ? "search-only"
+                    : "combined";
               return (
                 <DraggableWidget
                   key={widget.id}
@@ -1050,10 +1060,15 @@ export function App() {
                   editMode={editDesktopMode}
                   onMove={handleMoveWidget}
                   onRemove={handleHideWidget}
-                  className="md:w-[min(92vw,660px)]"
+                  className={
+                    searchVariant === "combined"
+                      ? "md:w-[min(92vw,660px)]"
+                      : "md:w-[min(90vw,540px)]"
+                  }
                 >
                   <OmniSearchBar
                     lang={settings.lang}
+                    variant={searchVariant}
                     searchMode={settings.searchMode || "search"}
                     defaultSearchId={
                       settings.defaultSearchId || settings.activeEngineId || "eng_google"

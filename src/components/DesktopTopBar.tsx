@@ -11,6 +11,7 @@ import {
   RotateCcw,
   Search,
   SlidersHorizontal,
+  Sparkles,
   Sun,
 } from "lucide-react";
 import { Popover } from "radix-ui";
@@ -83,6 +84,8 @@ export function DesktopTopBar({
   }> = [
     { type: "clock", label: tb.widgetClock, icon: Clock },
     { type: "search", label: tb.widgetSearch, icon: Search },
+    { type: "ai-search", label: tb.widgetAiSearch, icon: Sparkles },
+    { type: "web-search", label: tb.widgetWebSearch, icon: Globe },
     { type: "calendar", label: tb.widgetCalendar, icon: Calendar },
     { type: "activity", label: tb.widgetActivity, icon: History },
   ];

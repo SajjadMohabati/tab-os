@@ -10,6 +10,8 @@ import type {
 export const DEFAULT_WIDGETS: DesktopWidgetItem[] = [
   { id: "w_clock", type: "clock", enabled: true, x: 50, y: 31 },
   { id: "w_search", type: "search", enabled: true, x: 50, y: 61 },
+  { id: "w_ai_search", type: "ai-search", enabled: false, x: 50, y: 54 },
+  { id: "w_web_search", type: "web-search", enabled: false, x: 50, y: 68 },
   { id: "w_calendar", type: "calendar", enabled: false, x: 18, y: 46 },
   { id: "w_activity", type: "activity", enabled: false, x: 82, y: 46 },
 ];
@@ -338,6 +340,15 @@ function openDb(): Promise<IDBDatabase> {
   return dbPromise;
 }
 
+function mergeDefaultWidgets(
+  saved?: DesktopWidgetItem[]
+): DesktopWidgetItem[] {
+  if (!Array.isArray(saved) || saved.length === 0) return DEFAULT_WIDGETS;
+  const existingTypes = new Set(saved.map((w) => w.type));
+  const missing = DEFAULT_WIDGETS.filter((w) => !existingTypes.has(w.type));
+  return [...saved, ...missing];
+}
+
 const FAST_SETTINGS_KEY = "tab_os_settings_v7";
 
 /** Synchronous zero-flash settings bootstrap before IndexedDB resolves */
@@ -352,10 +363,7 @@ export function getFastCachedSettings(): AppSettings {
       customEngines: Array.isArray(parsed.customEngines)
         ? parsed.customEngines
         : [],
-      widgets:
-        Array.isArray(parsed.widgets) && parsed.widgets.length > 0
-          ? parsed.widgets
-          : DEFAULT_WIDGETS,
+      widgets: mergeDefaultWidgets(parsed.widgets),
       clock: { ...DEFAULT_SETTINGS.clock, ...(parsed.clock || {}) },
       glass: { ...DEFAULT_SETTINGS.glass, ...(parsed.glass || {}) },
       layout: { ...DEFAULT_SETTINGS.layout, ...(parsed.layout || {}) },
@@ -403,11 +411,7 @@ export async function loadAppState(): Promise<{
       customEngines: Array.isArray(savedSettings?.customEngines)
         ? savedSettings.customEngines
         : [],
-      widgets:
-        Array.isArray(savedSettings?.widgets) &&
-        savedSettings.widgets.length > 0
-          ? savedSettings.widgets
-          : DEFAULT_WIDGETS,
+      widgets: mergeDefaultWidgets(savedSettings?.widgets),
       clock: {
         ...DEFAULT_SETTINGS.clock,
         ...(savedSettings?.clock || {}),
