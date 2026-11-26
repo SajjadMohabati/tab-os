@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { memo, useEffect, useState } from "react";
 import {
   Calendar,
   Check,
@@ -73,7 +73,7 @@ interface DesktopTopBarProps {
  *  - Center: Crisp live Date & Time pill (clicks open Triple Calendar).
  *  - End: Minimal System Tray (⌘K, Language, Theme, Settings).
  */
-export function DesktopTopBar({
+export const DesktopTopBar = memo(function DesktopTopBar({
   lang,
   theme,
   editMode,
@@ -109,8 +109,30 @@ export function DesktopTopBar({
   const [now, setNow] = useState(() => new Date());
 
   useEffect(() => {
-    const id = setInterval(() => setNow(new Date()), 15_000);
-    return () => clearInterval(id);
+    let timerId: number | undefined;
+    const schedule = () => {
+      if (document.hidden) return;
+      const d = new Date();
+      setNow(d);
+      const delay = (60 - d.getSeconds()) * 1000 - d.getMilliseconds() + 60;
+      timerId = window.setTimeout(schedule, Math.max(1000, delay));
+    };
+    const onVis = () => {
+      if (document.hidden) {
+        if (timerId !== undefined) {
+          window.clearTimeout(timerId);
+          timerId = undefined;
+        }
+      } else {
+        schedule();
+      }
+    };
+    schedule();
+    document.addEventListener("visibilitychange", onVis);
+    return () => {
+      if (timerId !== undefined) window.clearTimeout(timerId);
+      document.removeEventListener("visibilitychange", onVis);
+    };
   }, []);
 
   const triple = dateToTriple(now);
@@ -362,4 +384,4 @@ export function DesktopTopBar({
       </div>
     </header>
   );
-}
+});

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { memo, useEffect, useRef, useState } from "react";
 import { Folder, Globe, LayoutGrid, X } from "lucide-react";
 import {
   motion,
@@ -252,7 +252,7 @@ function UniformDockBookmarkIcon({ node }: { node: BookmarkNode }) {
   );
 }
 
-export function DesktopDock({
+export const DesktopDock = memo(function DesktopDock({
   lang,
   dockConfig,
   pinnedBookmarks,
@@ -564,4 +564,4 @@ export function DesktopDock({
       </div>
     </motion.nav>
   );
-}
+});

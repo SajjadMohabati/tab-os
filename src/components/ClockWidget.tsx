@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { memo, useEffect, useState } from "react";
 import { SlidersHorizontal } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import type { ClockColorTheme, ClockConfig, ClockFontId } from "../types";
@@ -115,7 +115,7 @@ function getDigitColorStyle(
   };
 }
 
-export function ClockWidget({
+export const ClockWidget = memo(function ClockWidget({
   lang,
   clock24h,
   showSeconds,
@@ -127,10 +127,40 @@ export function ClockWidget({
   const [now, setNow] = useState(() => new Date());
   const ts = getLocale(lang).studio;
 
+  const needsSecondTick =
+    showSeconds || clock.style === "analog" || clock.style === "ring-orbital";
+
   useEffect(() => {
-    const id = setInterval(() => setNow(new Date()), 1000);
-    return () => clearInterval(id);
-  }, []);
+    let timerId: number | undefined;
+
+    const scheduleNext = () => {
+      if (document.hidden) return;
+      const current = new Date();
+      setNow(current);
+      const delay = needsSecondTick
+        ? 1000 - current.getMilliseconds() + 15
+        : (60 - current.getSeconds()) * 1000 - current.getMilliseconds() + 50;
+      timerId = window.setTimeout(scheduleNext, Math.max(250, delay));
+    };
+
+    const onVisibility = () => {
+      if (document.hidden) {
+        if (timerId !== undefined) {
+          window.clearTimeout(timerId);
+          timerId = undefined;
+        }
+      } else {
+        scheduleNext();
+      }
+    };
+
+    scheduleNext();
+    document.addEventListener("visibilitychange", onVisibility);
+    return () => {
+      if (timerId !== undefined) window.clearTimeout(timerId);
+      document.removeEventListener("visibilitychange", onVisibility);
+    };
+  }, [needsSecondTick]);
 
   const rawHours = now.getHours();
   const displayHours = clock24h ? rawHours : rawHours % 12 || 12;
@@ -628,7 +658,7 @@ export function ClockWidget({
       )}
     </motion.div>
   );
-}
+});
 
 /* Mechanical Split-Flap Apple Liquid Glass Card */
 function FlipGlassCard({

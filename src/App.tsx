@@ -92,22 +92,55 @@ import {
   normalizeUrl,
   uid,
 } from "./lib/utils";
-import { ActivityPanel } from "./components/ActivityPanel";
 import { BookmarkIcon } from "./components/BookmarkIcon";
-import { BookmarkWorkspace } from "./components/BookmarkWorkspace";
 import { ClockWidget } from "./components/ClockWidget";
 import { DesktopDock } from "./components/DesktopDock";
 import { DesktopTopBar } from "./components/DesktopTopBar";
-import { DesktopWindow } from "./components/DesktopWindow";
 import { DraggableWidget } from "./components/DraggableWidget";
-import { FolderTreeSidebar } from "./components/FolderTreeSidebar";
-import { CalculatorApp } from "./components/apps/CalculatorApp";
-import { NotesApp } from "./components/apps/NotesApp";
-import { StickyNotesApp } from "./components/apps/StickyNotesApp";
-import { LiquidFilterSvg } from "./components/LiquidFilterSvg";
 import { LiveDevWallpaper } from "./components/LiveDevWallpaper";
 import { OmniSearchBar } from "./components/OmniSearchBar";
-import { TripleCalendarWidget } from "./components/TripleCalendarWidget";
+
+// Lazy-loaded on-demand components — ZERO RAM/parse cost on idle New Tab until actually opened!
+const ActivityPanel = lazy(() =>
+  import("./components/ActivityPanel").then((m) => ({
+    default: m.ActivityPanel,
+  }))
+);
+const BookmarkWorkspace = lazy(() =>
+  import("./components/BookmarkWorkspace").then((m) => ({
+    default: m.BookmarkWorkspace,
+  }))
+);
+const DesktopWindow = lazy(() =>
+  import("./components/DesktopWindow").then((m) => ({
+    default: m.DesktopWindow,
+  }))
+);
+const FolderTreeSidebar = lazy(() =>
+  import("./components/FolderTreeSidebar").then((m) => ({
+    default: m.FolderTreeSidebar,
+  }))
+);
+const TripleCalendarWidget = lazy(() =>
+  import("./components/TripleCalendarWidget").then((m) => ({
+    default: m.TripleCalendarWidget,
+  }))
+);
+const CalculatorApp = lazy(() =>
+  import("./components/apps/CalculatorApp").then((m) => ({
+    default: m.CalculatorApp,
+  }))
+);
+const NotesApp = lazy(() =>
+  import("./components/apps/NotesApp").then((m) => ({
+    default: m.NotesApp,
+  }))
+);
+const StickyNotesApp = lazy(() =>
+  import("./components/apps/StickyNotesApp").then((m) => ({
+    default: m.StickyNotesApp,
+  }))
+);
 
 // Lazy-loaded on-demand modals for instant New Tab cold-start
 const BookmarkModal = lazy(() =>
@@ -510,13 +543,20 @@ export function App() {
     triggerHdIconBatch(allBms, true);
   }, [nodes, triggerHdIconBatch]);
 
+  // Defer bulk HD icon downloads: on idle Desktop, ONLY fetch missing icons for Dock & Desktop shortcuts!
+  // Full Chrome bookmark tree icons load lazily only when the user actually opens the App Drawer.
   useEffect(() => {
     if (!hydrated) return;
-    const missing = nodes.filter((n) => n.type === "bookmark" && !n.iconDataUrl);
+    const missing = nodes.filter(
+      (n) =>
+        n.type === "bookmark" &&
+        !n.iconDataUrl &&
+        (drawerOpen || n.pinned || n.onDesktop)
+    );
     if (missing.length > 0) {
       triggerHdIconBatch(missing);
     }
-  }, [hydrated, nodes, triggerHdIconBatch]);
+  }, [hydrated, nodes, drawerOpen, triggerHdIconBatch]);
 
   // Multi-Window Desktop OS Helpers
   const focusDesktopWindow = useCallback((winId: string) => {
@@ -1587,7 +1627,6 @@ export function App() {
       onContextMenu={handleDesktopContextMenu}
       className="relative h-screen w-screen overflow-hidden"
     >
-      <LiquidFilterSvg />
 
       {/* =========================================================
           FIXED LIVE LIQUID SILK WALLPAPER (Blurs smoothly when App Drawer opens!)
@@ -1919,13 +1958,15 @@ export function App() {
                   onRemove={handleHideWidget}
                   className="md:w-[310px]"
                 >
-                  <TripleCalendarWidget
-                    lang={settings.lang}
-                    calendarType={settings.calendarType}
-                    onChangeCalendarType={(calendarType) =>
-                      updateSettings({ calendarType })
-                    }
-                  />
+                  <Suspense fallback={null}>
+                    <TripleCalendarWidget
+                      lang={settings.lang}
+                      calendarType={settings.calendarType}
+                      onChangeCalendarType={(calendarType) =>
+                        updateSettings({ calendarType })
+                      }
+                    />
+                  </Suspense>
                 </DraggableWidget>
               );
             }
@@ -1941,18 +1982,20 @@ export function App() {
                 onRemove={handleHideWidget}
                 className="md:w-[320px]"
               >
-                <ActivityPanel
-                  lang={settings.lang}
-                  existingUrls={existingUrls}
-                  onQuickBookmark={(title, url) => {
-                    handleSaveSingleBookmark({
-                      title,
-                      url,
-                      parentId: currentFolderId,
-                    });
-                    showToast(loc.import.success);
-                  }}
-                />
+                <Suspense fallback={null}>
+                  <ActivityPanel
+                    lang={settings.lang}
+                    existingUrls={existingUrls}
+                    onQuickBookmark={(title, url) => {
+                      handleSaveSingleBookmark({
+                        title,
+                        url,
+                        parentId: currentFolderId,
+                      });
+                      showToast(loc.import.success);
+                    }}
+                  />
+                </Suspense>
               </DraggableWidget>
             );
           })}
@@ -2002,57 +2045,59 @@ export function App() {
                 </button>
               </div>
 
-              <BookmarkWorkspace
-                nodes={nodes}
-                currentFolderId={currentFolderId}
-                searchQuery={searchQuery}
-                onSearchQueryChange={setSearchQuery}
-                lang={settings.lang}
-                layout={settings.layout}
-                refreshingIds={refreshingIds}
-                autoFocusSearch={drawerOpen}
-                onOpenNativeApp={handleOpenNativeApp}
-                onOpenInSidePanel={(url, title) =>
-                  openInChromeSidePanel(url, title)
-                }
-                onOpenInWindow={(node) => {
-                  if (node.url) {
-                    openWebWindow(node.title, node.url, node.iconDataUrl);
+              <Suspense fallback={null}>
+                <BookmarkWorkspace
+                  nodes={nodes}
+                  currentFolderId={currentFolderId}
+                  searchQuery={searchQuery}
+                  onSearchQueryChange={setSearchQuery}
+                  lang={settings.lang}
+                  layout={settings.layout}
+                  refreshingIds={refreshingIds}
+                  autoFocusSearch={drawerOpen}
+                  onOpenNativeApp={handleOpenNativeApp}
+                  onOpenInSidePanel={(url, title) =>
+                    openInChromeSidePanel(url, title)
                   }
-                }}
-                onContextMenuNode={handleOpenItemCtxMenu}
-                onNavigateFolder={(id) => {
-                  setCurrentFolderId(id);
-                  setSearchQuery("");
-                }}
-                onAddBookmark={() => {
-                  setEditingNode(null);
-                  setFolderParentOverride(undefined);
-                  setBmModalMode("add-bookmark");
-                  setBmModalOpen(true);
-                }}
-                onAddFolder={() => {
-                  setEditingNode(null);
-                  setFolderParentOverride(undefined);
-                  setBmModalMode("add-folder");
-                  setBmModalOpen(true);
-                }}
-                onRefreshAllIcons={handleRefreshAllIcons}
-                onEditNode={(node) => {
-                  setEditingNode(node);
-                  setFolderParentOverride(undefined);
-                  setBmModalMode("edit-node");
-                  setBmModalOpen(true);
-                }}
-                onDeleteNode={handleDeleteNode}
-                onMoveNodeModal={(node) => setMovingNode(node)}
-                onTogglePin={handleTogglePin}
-                onToggleDesktop={handleToggleDesktop}
-                onRefreshHdIcon={handleRefreshSingleHdIcon}
-                onStepOrder={handleStepOrder}
-                onReorderOrNest={handleReorderOrNest}
-                onDropIntoFolder={handleMoveIntoFolder}
-              />
+                  onOpenInWindow={(node) => {
+                    if (node.url) {
+                      openWebWindow(node.title, node.url, node.iconDataUrl);
+                    }
+                  }}
+                  onContextMenuNode={handleOpenItemCtxMenu}
+                  onNavigateFolder={(id) => {
+                    setCurrentFolderId(id);
+                    setSearchQuery("");
+                  }}
+                  onAddBookmark={() => {
+                    setEditingNode(null);
+                    setFolderParentOverride(undefined);
+                    setBmModalMode("add-bookmark");
+                    setBmModalOpen(true);
+                  }}
+                  onAddFolder={() => {
+                    setEditingNode(null);
+                    setFolderParentOverride(undefined);
+                    setBmModalMode("add-folder");
+                    setBmModalOpen(true);
+                  }}
+                  onRefreshAllIcons={handleRefreshAllIcons}
+                  onEditNode={(node) => {
+                    setEditingNode(node);
+                    setFolderParentOverride(undefined);
+                    setBmModalMode("edit-node");
+                    setBmModalOpen(true);
+                  }}
+                  onDeleteNode={handleDeleteNode}
+                  onMoveNodeModal={(node) => setMovingNode(node)}
+                  onTogglePin={handleTogglePin}
+                  onToggleDesktop={handleToggleDesktop}
+                  onRefreshHdIcon={handleRefreshSingleHdIcon}
+                  onStepOrder={handleStepOrder}
+                  onReorderOrNest={handleReorderOrNest}
+                  onDropIntoFolder={handleMoveIntoFolder}
+                />
+              </Suspense>
 
               <p className="mt-8 text-center text-[11px] font-medium text-glass-muted">
                 {loc.topbar.closeDrawerHint}
@@ -2463,8 +2508,9 @@ export function App() {
       {/* =========================================================
           MULTI-WINDOW FLOATING DESKTOP WINDOWS (Native Apps + Web Apps!)
          ========================================================= */}
-      <AnimatePresence>
-        {desktopWindows.map((win) => {
+      <Suspense fallback={null}>
+        <AnimatePresence>
+          {desktopWindows.map((win) => {
           const maxZ = desktopWindows.reduce(
             (m, item) => (item.minimized ? m : Math.max(m, item.zIndex)),
             0
@@ -2585,7 +2631,8 @@ export function App() {
             </DesktopWindow>
           );
         })}
-      </AnimatePresence>
+        </AnimatePresence>
+      </Suspense>
 
       {/* =========================================================
           BOTTOM OS TASKBAR DOCK (Show Apps + Pinned Bookmarks + System Tools + Open Windows)
@@ -2649,13 +2696,17 @@ export function App() {
             className="liquid-glass-modal fixed left-1/2 top-1/2 z-50 w-[calc(100vw-24px)] max-w-sm -translate-x-1/2 -translate-y-1/2 rounded-[30px] p-2 outline-none"
           >
             <Dialog.Title className="sr-only">{loc.calendar.title}</Dialog.Title>
-            <TripleCalendarWidget
-              lang={settings.lang}
-              calendarType={settings.calendarType}
-              onChangeCalendarType={(calendarType) =>
-                updateSettings({ calendarType })
-              }
-            />
+            {calendarOpen && (
+              <Suspense fallback={null}>
+                <TripleCalendarWidget
+                  lang={settings.lang}
+                  calendarType={settings.calendarType}
+                  onChangeCalendarType={(calendarType) =>
+                    updateSettings({ calendarType })
+                  }
+                />
+              </Suspense>
+            )}
           </Dialog.Content>
         </Dialog.Portal>
       </Dialog.Root>
@@ -2683,25 +2734,29 @@ export function App() {
               </Dialog.Close>
             </div>
             <div className="flex-1 overflow-y-auto">
-              <FolderTreeSidebar
-                nodes={nodes}
-                currentFolderId={currentFolderId}
-                lang={settings.lang}
-                embedded
-                onSelectFolder={(id) => {
-                  setCurrentFolderId(id);
-                  setSearchQuery("");
-                  setTreeDrawerOpen(false);
-                  scrollToOverview();
-                }}
-                onCreateSubfolder={(pid) => {
-                  setEditingNode(null);
-                  setFolderParentOverride(pid);
-                  setBmModalMode("add-folder");
-                  setBmModalOpen(true);
-                }}
-                onDropNodeIntoFolder={handleMoveIntoFolder}
-              />
+              {treeDrawerOpen && (
+                <Suspense fallback={null}>
+                  <FolderTreeSidebar
+                    nodes={nodes}
+                    currentFolderId={currentFolderId}
+                    lang={settings.lang}
+                    embedded
+                    onSelectFolder={(id) => {
+                      setCurrentFolderId(id);
+                      setSearchQuery("");
+                      setTreeDrawerOpen(false);
+                      scrollToOverview();
+                    }}
+                    onCreateSubfolder={(pid) => {
+                      setEditingNode(null);
+                      setFolderParentOverride(pid);
+                      setBmModalMode("add-folder");
+                      setBmModalOpen(true);
+                    }}
+                    onDropNodeIntoFolder={handleMoveIntoFolder}
+                  />
+                </Suspense>
+              )}
             </div>
           </Dialog.Content>
         </Dialog.Portal>
@@ -2733,19 +2788,23 @@ export function App() {
               </Dialog.Close>
             </div>
             <div className="flex-1 overflow-y-auto">
-              <ActivityPanel
-                lang={settings.lang}
-                existingUrls={existingUrls}
-                embedded
-                onQuickBookmark={(title, url) => {
-                  handleSaveSingleBookmark({
-                    title,
-                    url,
-                    parentId: currentFolderId,
-                  });
-                  showToast(loc.import.success);
-                }}
-              />
+              {activityDrawerOpen && (
+                <Suspense fallback={null}>
+                  <ActivityPanel
+                    lang={settings.lang}
+                    existingUrls={existingUrls}
+                    embedded
+                    onQuickBookmark={(title, url) => {
+                      handleSaveSingleBookmark({
+                        title,
+                        url,
+                        parentId: currentFolderId,
+                      });
+                      showToast(loc.import.success);
+                    }}
+                  />
+                </Suspense>
+              )}
             </div>
           </Dialog.Content>
         </Dialog.Portal>
