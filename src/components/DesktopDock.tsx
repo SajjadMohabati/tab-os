@@ -47,8 +47,8 @@ interface DesktopDockProps {
 
 const BASE_SIZE = 44;
 const MAX_SIZE = 66;
-const WAVE_DISTANCE = 140;
-const SPRING_CONFIG = { mass: 0.12, stiffness: 260, damping: 18 };
+const WAVE_DISTANCE = 148;
+const SPRING_CONFIG = { mass: 0.24, stiffness: 170, damping: 19 };
 
 interface DockTileWrapperProps {
   mouseX: MotionValue<number>;
@@ -113,7 +113,7 @@ function DockTile({
       )}
     >
       {/* Crisp macOS Hover Label Pill */}
-      <span className="pointer-events-none absolute -top-9 left-1/2 z-50 hidden max-w-[200px] -translate-x-1/2 translate-y-1 truncate whitespace-nowrap rounded-lg border border-white/18 bg-slate-950/92 px-2.5 py-1 text-[11px] font-semibold text-white opacity-0 shadow-xl backdrop-blur-md transition-all duration-150 group-hover:translate-y-0 group-hover:opacity-100 sm:block">
+      <span className="pointer-events-none absolute -top-9 left-1/2 z-50 hidden max-w-[200px] -translate-x-1/2 translate-y-1.5 truncate whitespace-nowrap rounded-lg border border-white/18 bg-slate-950/92 px-2.5 py-1 text-[11px] font-semibold text-white opacity-0 shadow-xl backdrop-blur-md transition-all duration-250 ease-out group-hover:translate-y-0 group-hover:opacity-100 sm:block">
         {label}
       </span>
 
@@ -313,9 +313,9 @@ export function DesktopDock({
   return (
     <motion.nav
       aria-label={t.dock.ariaLabel}
-      initial={{ opacity: 0, y: 24, scale: 0.95 }}
+      initial={{ opacity: 0, y: 24, scale: 0.96 }}
       animate={{ opacity: 1, y: 0, scale: 1 }}
-      transition={{ duration: 0.36, ease: [0.22, 1, 0.36, 1] }}
+      transition={{ duration: 0.52, ease: [0.16, 1, 0.3, 1] }}
       onMouseMove={(e) => mouseX.set(e.clientX)}
       onMouseLeave={() => mouseX.set(Infinity)}
       className="liquid-glass fixed bottom-3 left-1/2 z-40 flex h-[66px] max-w-[calc(100vw-16px)] -translate-x-1/2 select-none items-end gap-2 overflow-x-auto rounded-[24px] px-3 pt-2 pb-0.5 sm:overflow-visible"

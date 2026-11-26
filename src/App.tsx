@@ -1193,7 +1193,7 @@ export function App() {
             transform: `scale(${drawerOpen ? 1.05 : 1})`,
             willChange: "filter, transform",
           }}
-          className="h-full w-full transition-all duration-500 ease-[cubic-bezier(0.22,1,0.36,1)]"
+          className="h-full w-full transition-all duration-700 ease-[cubic-bezier(0.16,1,0.3,1)]"
         >
           {activeBackground.kind === "live" ? (
             <LiveDevWallpaper
@@ -1304,7 +1304,7 @@ export function App() {
           transform: drawerOpen ? "scale(0.94)" : "scale(1)",
           pointerEvents: drawerOpen ? "none" : "auto",
         }}
-        className="glass-scroll relative flex h-screen w-screen flex-col items-center justify-center gap-6 overflow-y-auto px-4 pb-24 pt-16 transition-all duration-400 ease-[cubic-bezier(0.22,1,0.36,1)] md:block md:overflow-hidden"
+        className="glass-scroll relative flex h-screen w-screen flex-col items-center justify-center gap-6 overflow-y-auto px-4 pb-24 pt-16 transition-all duration-500 ease-[cubic-bezier(0.16,1,0.3,1)] md:block md:overflow-hidden"
       >
         {/* Desktop Shortcuts Column (Bookmarks & Folders added to Desktop) */}
         {desktopShortcuts.length > 0 && (
@@ -1561,10 +1561,10 @@ export function App() {
         {drawerOpen && (
           <motion.section
             ref={drawerSectionRef}
-            initial={{ opacity: 0, scale: 0.95, y: 18 }}
+            initial={{ opacity: 0, scale: 0.96, y: 16 }}
             animate={{ opacity: 1, scale: 1, y: 0 }}
-            exit={{ opacity: 0, scale: 0.96, y: 14 }}
-            transition={{ duration: 0.28, ease: [0.22, 1, 0.36, 1] }}
+            exit={{ opacity: 0, scale: 0.97, y: 12 }}
+            transition={{ duration: 0.42, ease: [0.16, 1, 0.3, 1] }}
             onClick={(e) => {
               if (e.target === e.currentTarget) setDrawerOpen(false);
             }}
@@ -1646,10 +1646,10 @@ export function App() {
       <AnimatePresence>
         {ctxMenu && (
           <motion.div
-            initial={{ opacity: 0, scale: 0.92 }}
-            animate={{ opacity: 1, scale: 1 }}
-            exit={{ opacity: 0, scale: 0.94 }}
-            transition={{ duration: 0.14 }}
+            initial={{ opacity: 0, scale: 0.94, y: -4 }}
+            animate={{ opacity: 1, scale: 1, y: 0 }}
+            exit={{ opacity: 0, scale: 0.95, y: -4 }}
+            transition={{ duration: 0.22, ease: [0.16, 1, 0.3, 1] }}
             style={{ left: ctxMenu.x, top: ctxMenu.y }}
             dir={settings.lang === "fa" ? "rtl" : "ltr"}
             onClick={(e) => e.stopPropagation()}
