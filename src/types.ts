@@ -139,6 +139,32 @@ export type DesktopWidgetType =
   | "calendar"
   | "activity";
 
+export type WorkspaceColor =
+  | "blue"
+  | "cyan"
+  | "green"
+  | "purple"
+  | "pink"
+  | "red"
+  | "orange"
+  | "yellow"
+  | "grey";
+
+export interface WorkspaceProfile {
+  id: string;
+  name: string;
+  color: WorkspaceColor;
+  createdAt: number;
+}
+
+export interface WorkspaceTabInfo {
+  id: number;
+  title: string;
+  url: string;
+  favIconUrl?: string;
+  active: boolean;
+}
+
 export interface DesktopWidgetItem {
   id: string;
   type: DesktopWidgetType;
@@ -166,6 +192,9 @@ export interface AppSettings {
   customEngines: SearchEngineItem[];
   glass: LiquidGlassConfig;
   layout: LayoutConfig;
+  osMode?: "single" | "workspace";
+  workspaces?: WorkspaceProfile[];
+  activeWorkspaceId?: string | null;
 }
 
 export interface BrowserHistoryItem {

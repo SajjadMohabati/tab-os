@@ -28,6 +28,9 @@ import type {
   BackgroundItem,
   BookmarkNode,
   DesktopWidgetType,
+  WorkspaceColor,
+  WorkspaceProfile,
+  WorkspaceTabInfo,
 } from "./types";
 import {
   BUILTIN_BACKGROUNDS,
@@ -41,6 +44,16 @@ import {
   saveSettings,
 } from "./lib/db";
 import { openBookmarkUrl, syncWithChromeBookmarks } from "./lib/chromeBridge";
+import {
+  closeWorkspaceGroup,
+  closeWorkspaceTab,
+  ensureWorkspaceGroup,
+  focusWorkspaceTab,
+  getWorkspaceGroupTabs,
+  setActiveWorkspaceContext,
+  toggleWorkspaceGroupCollapsed,
+  ungroupCurrentTab,
+} from "./lib/workspaceBridge";
 import { fetchHighestQualityIcon } from "./lib/hdIconEngine";
 import type { DevToolId } from "./lib/devUtils";
 import { fmt, getLocale } from "./lib/i18n";
@@ -143,6 +156,11 @@ export function App() {
   const [refreshingIds, setRefreshingIds] = useState<Record<string, boolean>>(
     {}
   );
+
+  // Live Chrome Tab Group Workspace State
+  const [activeGroupId, setActiveGroupId] = useState<number | null>(null);
+  const [workspaceTabs, setWorkspaceTabs] = useState<WorkspaceTabInfo[]>([]);
+  const [isGroupCollapsed, setIsGroupCollapsed] = useState(false);
 
   const queuedHdRef = useRef<Set<string>>(new Set());
 
@@ -510,6 +528,172 @@ export function App() {
       return n;
     });
     persistNodes(next);
+  };
+
+  // =========================================================
+  // CHROME TAB GROUP WORKSPACE MODE (Single Tab vs Workspace)
+  // =========================================================
+  const activeWorkspace = useMemo(() => {
+    const list = settings.workspaces || [];
+    if (!settings.activeWorkspaceId) return null;
+    return list.find((w) => w.id === settings.activeWorkspaceId) || null;
+  }, [settings.workspaces, settings.activeWorkspaceId]);
+
+  const refreshWorkspaceTabs = useCallback(
+    async (groupIdOverride?: number | null) => {
+      const gid =
+        groupIdOverride !== undefined ? groupIdOverride : activeGroupId;
+      if (typeof gid !== "number" || gid < 0) {
+        setWorkspaceTabs([]);
+        return;
+      }
+      const tabs = await getWorkspaceGroupTabs(gid);
+      setWorkspaceTabs(tabs);
+    },
+    [activeGroupId]
+  );
+
+  useEffect(() => {
+    const isWs = settings.osMode === "workspace" && Boolean(activeWorkspace);
+    setActiveWorkspaceContext(isWs, isWs ? activeGroupId : null);
+
+    if (!isWs || typeof activeGroupId !== "number") {
+      setWorkspaceTabs([]);
+      return;
+    }
+
+    refreshWorkspaceTabs(activeGroupId);
+
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const c = (globalThis as unknown as { chrome?: any }).chrome;
+    if (!c?.tabs) return;
+    const onChange = () => {
+      refreshWorkspaceTabs(activeGroupId);
+    };
+    c.tabs.onCreated?.addListener(onChange);
+    c.tabs.onRemoved?.addListener(onChange);
+    c.tabs.onUpdated?.addListener(onChange);
+    c.tabs.onMoved?.addListener(onChange);
+    return () => {
+      c.tabs.onCreated?.removeListener(onChange);
+      c.tabs.onRemoved?.removeListener(onChange);
+      c.tabs.onUpdated?.removeListener(onChange);
+      c.tabs.onMoved?.removeListener(onChange);
+    };
+  }, [settings.osMode, activeWorkspace, activeGroupId, refreshWorkspaceTabs]);
+
+  useEffect(() => {
+    if (!hydrated) return;
+    if (
+      settings.osMode === "workspace" &&
+      activeWorkspace &&
+      activeGroupId === null
+    ) {
+      ensureWorkspaceGroup(
+        activeWorkspace.name,
+        activeWorkspace.color,
+        null
+      ).then((gid) => {
+        if (typeof gid === "number") {
+          setActiveGroupId(gid);
+          setActiveWorkspaceContext(true, gid);
+          refreshWorkspaceTabs(gid);
+        }
+      });
+    }
+  }, [
+    hydrated,
+    settings.osMode,
+    activeWorkspace,
+    activeGroupId,
+    refreshWorkspaceTabs,
+  ]);
+
+  const handleSwitchToSingle = async () => {
+    setActiveGroupId(null);
+    setIsGroupCollapsed(false);
+    setActiveWorkspaceContext(false, null);
+    updateSettings({ osMode: "single" });
+    await ungroupCurrentTab();
+  };
+
+  const handleActivateWorkspace = async (ws: WorkspaceProfile) => {
+    updateSettings({ osMode: "workspace", activeWorkspaceId: ws.id });
+    const gid = await ensureWorkspaceGroup(ws.name, ws.color, activeGroupId);
+    setActiveGroupId(gid);
+    setIsGroupCollapsed(false);
+    setActiveWorkspaceContext(true, gid);
+    await refreshWorkspaceTabs(gid);
+    showToast(fmt(loc.workspace.startedToast, { name: ws.name }));
+  };
+
+  const handleCreateWorkspace = async (name: string, color: WorkspaceColor) => {
+    const created: WorkspaceProfile = {
+      id: uid("ws"),
+      name,
+      color,
+      createdAt: Date.now(),
+    };
+    const nextList = [created, ...(settings.workspaces || [])];
+    updateSettings({
+      osMode: "workspace",
+      workspaces: nextList,
+      activeWorkspaceId: created.id,
+    });
+    const gid = await ensureWorkspaceGroup(
+      created.name,
+      created.color,
+      activeGroupId
+    );
+    setActiveGroupId(gid);
+    setIsGroupCollapsed(false);
+    setActiveWorkspaceContext(true, gid);
+    await refreshWorkspaceTabs(gid);
+    showToast(fmt(loc.workspace.startedToast, { name: created.name }));
+  };
+
+  const handleDeleteWorkspace = async (id: string) => {
+    const remaining = (settings.workspaces || []).filter((w) => w.id !== id);
+    if (settings.activeWorkspaceId === id) {
+      setActiveGroupId(null);
+      setActiveWorkspaceContext(false, null);
+      updateSettings({
+        workspaces: remaining,
+        activeWorkspaceId: remaining[0]?.id || null,
+        osMode: "single",
+      });
+      await ungroupCurrentTab();
+    } else {
+      updateSettings({ workspaces: remaining });
+    }
+  };
+
+  const handleToggleCollapseGroup = async () => {
+    if (typeof activeGroupId !== "number") return;
+    const next = !isGroupCollapsed;
+    setIsGroupCollapsed(next);
+    await toggleWorkspaceGroupCollapsed(activeGroupId, next);
+  };
+
+  const handleCloseWorkspaceGroup = async () => {
+    if (typeof activeGroupId === "number") {
+      await closeWorkspaceGroup(activeGroupId, false);
+    }
+    setActiveGroupId(null);
+    setWorkspaceTabs([]);
+    setIsGroupCollapsed(false);
+    setActiveWorkspaceContext(false, null);
+    updateSettings({ osMode: "single" });
+    showToast(loc.workspace.closedGroupToast);
+  };
+
+  const handleFocusWorkspaceTab = (tabId: number) => {
+    focusWorkspaceTab(tabId);
+  };
+
+  const handleCloseWorkspaceTab = async (tabId: number) => {
+    await closeWorkspaceTab(tabId);
+    refreshWorkspaceTabs();
   };
 
   const handleSaveSingleBookmark = (data: {
@@ -896,6 +1080,20 @@ export function App() {
         theme={settings.theme}
         editMode={editDesktopMode}
         widgets={settings.widgets}
+        osMode={settings.osMode || "single"}
+        workspaces={settings.workspaces || []}
+        activeWorkspace={activeWorkspace}
+        groupTabs={workspaceTabs}
+        isGroupCollapsed={isGroupCollapsed}
+        onSwitchToSingle={handleSwitchToSingle}
+        onActivateWorkspace={handleActivateWorkspace}
+        onCreateWorkspace={handleCreateWorkspace}
+        onDeleteWorkspace={handleDeleteWorkspace}
+        onFocusWorkspaceTab={handleFocusWorkspaceTab}
+        onCloseWorkspaceTab={handleCloseWorkspaceTab}
+        onToggleCollapseGroup={handleToggleCollapseGroup}
+        onCloseWorkspaceGroup={handleCloseWorkspaceGroup}
+        onRefreshWorkspaceTabs={() => refreshWorkspaceTabs()}
         onToggleEditMode={() => setEditDesktopMode((v) => !v)}
         onToggleWidget={handleToggleWidget}
         onResetWidgets={handleResetWidgets}

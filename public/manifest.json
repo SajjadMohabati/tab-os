@@ -23,6 +23,7 @@
     "history",
     "sessions",
     "tabs",
+    "tabGroups",
     "scripting",
     "storage",
     "unlimitedStorage",

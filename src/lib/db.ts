@@ -204,6 +204,9 @@ export const DEFAULT_SETTINGS: AppSettings = {
     iconSize: "md",
     iconRadius: 0,
   },
+  osMode: "single",
+  workspaces: [],
+  activeWorkspaceId: null,
 };
 
 export const INITIAL_SEED_NODES: BookmarkNode[] = [

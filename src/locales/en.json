@@ -340,5 +340,25 @@
     "save": "Save",
     "cancel": "Cancel",
     "close": "Close"
+  },
+  "workspace": {
+    "singleMode": "Single Tab",
+    "workspaceMode": "Workspace",
+    "singleDesc": "Links & searches replace this tab.",
+    "workspaceDesc": "Opens links & searches in new tabs inside a Chrome Tab Group while keeping TabOS open.",
+    "newWorkspace": "New Workspace",
+    "namePlaceholder": "Workspace name (e.g. Work, Dev)...",
+    "colorLabel": "Tab Group Color",
+    "createAndStart": "Start Workspace",
+    "savedWorkspaces": "Workspaces",
+    "openTabs": "Group Tabs",
+    "noExtraTabs": "Everything you open will appear in this Chrome Tab Group.",
+    "collapseGroup": "Collapse Group",
+    "expandGroup": "Expand Group",
+    "closeGroup": "Close Tab Group",
+    "switchToSingle": "Exit to Single Mode",
+    "deleteWorkspace": "Delete Workspace",
+    "startedToast": "Workspace \"{name}\" active in Chrome Tab Group",
+    "closedGroupToast": "Closed workspace tab group"
   }
 }

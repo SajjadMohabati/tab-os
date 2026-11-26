@@ -15,6 +15,10 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
       targetUrl: String(message.targetUrl),
       prompt: String(message.prompt),
       newTab: Boolean(message.newTab),
+      workspaceGroupId:
+        typeof message.workspaceGroupId === "number"
+          ? message.workspaceGroupId
+          : null,
       senderTabId: sender?.tab?.id,
     })
       .then(() => sendResponse({ ok: true }))
@@ -29,19 +33,39 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
  * Opens an AI web app (Gemini, ChatGPT, Claude, Grok, DeepSeek, Copilot)
  * and automatically types + submits the user's prompt as soon as the editor mounts.
  */
-async function handleAskAiPrompt({ engineId, targetUrl, prompt, newTab, senderTabId }) {
+async function handleAskAiPrompt({
+  engineId,
+  targetUrl,
+  prompt,
+  newTab,
+  workspaceGroupId,
+  senderTabId,
+}) {
   const parsed = new URL(targetUrl);
   if (parsed.protocol !== "https:" && parsed.protocol !== "http:") {
     throw new Error("Unsupported protocol");
   }
 
+  const openNew = newTab || typeof workspaceGroupId === "number";
   let tabId;
-  if (!newTab && typeof senderTabId === "number") {
+  if (!openNew && typeof senderTabId === "number") {
     const updated = await chrome.tabs.update(senderTabId, { url: targetUrl });
     tabId = updated?.id ?? senderTabId;
   } else {
     const created = await chrome.tabs.create({ url: targetUrl, active: true });
     tabId = created?.id;
+    if (
+      typeof tabId === "number" &&
+      typeof workspaceGroupId === "number" &&
+      workspaceGroupId >= 0 &&
+      chrome.tabs?.group
+    ) {
+      try {
+        await chrome.tabs.group({ tabIds: [tabId], groupId: workspaceGroupId });
+      } catch {
+        // ignore if group no longer exists
+      }
+    }
   }
   if (typeof tabId !== "number") return;
 

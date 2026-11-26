@@ -5,6 +5,7 @@ import type {
   RecentTabItem,
 } from "../types";
 import { INITIAL_SEED_NODES } from "./db";
+import { getActiveWorkspaceContext } from "./workspaceBridge";
 import {
   deriveTitleFromUrl,
   isSafeNavigationUrl,
@@ -791,22 +792,41 @@ export function activateOrRestoreTab(item: RecentTabItem): void {
 }
 
 /**
- * Safely opens any validated URL (blocks javascript: / data: injection)
+ * Safely opens any validated URL (blocks javascript: / data: injection).
+ * In Workspace Mode, ALWAYS opens in a new tab inside the active Chrome Tab Group
+ * so TabOS remains open as the persistent workspace hub!
  */
 export function openBookmarkUrl(url: string, newTab = false): void {
   if (!isSafeNavigationUrl(url)) return;
   const c = getChromeApi();
+  const ws = getActiveWorkspaceContext();
+  const openInNewTab = newTab || ws.enabled;
+
   if (c?.tabs) {
-    if (newTab && c.tabs.create) {
-      c.tabs.create({ url });
+    if (openInNewTab && c.tabs.create) {
+      c.tabs.create({ url, active: true }, (created: { id?: number }) => {
+        if (
+          ws.enabled &&
+          typeof ws.groupId === "number" &&
+          ws.groupId >= 0 &&
+          typeof created?.id === "number" &&
+          c.tabs.group
+        ) {
+          try {
+            c.tabs.group({ tabIds: [created.id], groupId: ws.groupId });
+          } catch {
+            // ignore if group was closed
+          }
+        }
+      });
       return;
     }
-    if (!newTab && c.tabs.update) {
+    if (!openInNewTab && c.tabs.update) {
       c.tabs.update({ url });
       return;
     }
   }
-  if (newTab) {
+  if (openInNewTab) {
     window.open(url, "_blank", "noopener,noreferrer");
   } else {
     window.location.href = url;
@@ -820,9 +840,27 @@ export function openMultipleUrls(urls: string[]): void {
   const safeUrls = urls.filter(isSafeNavigationUrl);
   if (safeUrls.length === 0) return;
   const c = getChromeApi();
+  const ws = getActiveWorkspaceContext();
   if (c?.tabs?.create) {
     safeUrls.forEach((url, idx) => {
-      c.tabs.create({ url, active: idx === 0 });
+      c.tabs.create(
+        { url, active: idx === 0 },
+        (created: { id?: number }) => {
+          if (
+            ws.enabled &&
+            typeof ws.groupId === "number" &&
+            ws.groupId >= 0 &&
+            typeof created?.id === "number" &&
+            c.tabs.group
+          ) {
+            try {
+              c.tabs.group({ tabIds: [created.id], groupId: ws.groupId });
+            } catch {
+              // ignore
+            }
+          }
+        }
+      );
     });
     return;
   }
@@ -843,6 +881,7 @@ const AUTO_SUBMIT_AI_BASE_URLS: Record<string, string> = {
 /**
  * Opens an AI assistant and automatically types + submits the prompt via background.js
  * (using chrome.scripting) so the user never has to press Send manually.
+ * In Workspace Mode, opens in a new tab inside the Workspace's Chrome Tab Group!
  */
 export function launchAiPrompt(
   engineId: string,
@@ -851,6 +890,8 @@ export function launchAiPrompt(
   newTab = false
 ): void {
   const c = getChromeApi();
+  const ws = getActiveWorkspaceContext();
+  const openInNewTab = newTab || ws.enabled;
   const baseUrl = AUTO_SUBMIT_AI_BASE_URLS[engineId];
 
   if (baseUrl && c?.runtime?.sendMessage) {
@@ -860,16 +901,17 @@ export function launchAiPrompt(
         engineId,
         targetUrl: baseUrl,
         prompt,
-        newTab,
+        newTab: openInNewTab,
+        workspaceGroupId: ws.enabled ? ws.groupId : null,
       },
       () => {
         if (c.runtime.lastError) {
-          openBookmarkUrl(fallbackUrl, newTab);
+          openBookmarkUrl(fallbackUrl, openInNewTab);
         }
       }
     );
     return;
   }
 
-  openBookmarkUrl(fallbackUrl, newTab);
+  openBookmarkUrl(fallbackUrl, openInNewTab);
 }

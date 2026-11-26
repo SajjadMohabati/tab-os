@@ -15,7 +15,13 @@ import {
   Sun,
 } from "lucide-react";
 import { Popover } from "radix-ui";
-import type { DesktopWidgetItem, DesktopWidgetType } from "../types";
+import type {
+  DesktopWidgetItem,
+  DesktopWidgetType,
+  WorkspaceColor,
+  WorkspaceProfile,
+  WorkspaceTabInfo,
+} from "../types";
 import {
   dateToTriple,
   GREGORIAN_MONTHS_SHORT_EN,
@@ -23,12 +29,28 @@ import {
 } from "../lib/calendarEngine";
 import { getLocale } from "../lib/i18n";
 import { cn, formatDigits } from "../lib/utils";
+import { getWorkspaceColorHex } from "../lib/workspaceBridge";
+import { WorkspacePopover } from "./WorkspacePopover";
 
 interface DesktopTopBarProps {
   lang: "fa" | "en";
   theme: "dark" | "light";
   editMode: boolean;
   widgets: DesktopWidgetItem[];
+  osMode: "single" | "workspace";
+  workspaces: WorkspaceProfile[];
+  activeWorkspace: WorkspaceProfile | null;
+  groupTabs: WorkspaceTabInfo[];
+  isGroupCollapsed: boolean;
+  onSwitchToSingle: () => void;
+  onActivateWorkspace: (ws: WorkspaceProfile) => void;
+  onCreateWorkspace: (name: string, color: WorkspaceColor) => void;
+  onDeleteWorkspace: (id: string) => void;
+  onFocusWorkspaceTab: (tabId: number) => void;
+  onCloseWorkspaceTab: (tabId: number) => void;
+  onToggleCollapseGroup: () => void;
+  onCloseWorkspaceGroup: () => void;
+  onRefreshWorkspaceTabs: () => void;
   onToggleEditMode: () => void;
   onToggleWidget: (type: DesktopWidgetType) => void;
   onResetWidgets: () => void;
@@ -51,6 +73,20 @@ export function DesktopTopBar({
   theme,
   editMode,
   widgets,
+  osMode,
+  workspaces,
+  activeWorkspace,
+  groupTabs,
+  isGroupCollapsed,
+  onSwitchToSingle,
+  onActivateWorkspace,
+  onCreateWorkspace,
+  onDeleteWorkspace,
+  onFocusWorkspaceTab,
+  onCloseWorkspaceTab,
+  onToggleCollapseGroup,
+  onCloseWorkspaceGroup,
+  onRefreshWorkspaceTabs,
   onToggleEditMode,
   onToggleWidget,
   onResetWidgets,
@@ -90,9 +126,21 @@ export function DesktopTopBar({
     { type: "activity", label: tb.widgetActivity, icon: History },
   ];
 
+  const activeWsHex =
+    osMode === "workspace" && activeWorkspace
+      ? getWorkspaceColorHex(activeWorkspace.color)
+      : null;
+
   return (
-    <header className="fixed inset-x-0 top-0 z-40 flex h-11 select-none items-center justify-between border-b border-black/8 bg-white/55 px-3 text-xs backdrop-blur-2xl transition-colors dark:border-white/10 dark:bg-black/32 sm:px-4">
-      {/* Start: Brand & Widgets Menu */}
+    <header
+      style={
+        activeWsHex
+          ? { boxShadow: `inset 0 2px 0 0 ${activeWsHex}` }
+          : undefined
+      }
+      className="fixed inset-x-0 top-0 z-40 flex h-11 select-none items-center justify-between border-b border-black/8 bg-white/55 px-3 text-xs backdrop-blur-2xl transition-colors dark:border-white/10 dark:bg-black/32 sm:px-4"
+    >
+      {/* Start: Brand, Workspace Mode Switcher & Widgets Menu */}
       <div className="flex items-center gap-1">
         <button
           type="button"
@@ -107,6 +155,25 @@ export function DesktopTopBar({
           />
           <span className="hidden sm:inline">{loc.appTitle}</span>
         </button>
+
+        {/* Single Tab / Chrome Tab Group Workspace Switcher */}
+        <WorkspacePopover
+          lang={lang}
+          osMode={osMode}
+          workspaces={workspaces}
+          activeWorkspace={activeWorkspace}
+          groupTabs={groupTabs}
+          isGroupCollapsed={isGroupCollapsed}
+          onSwitchToSingle={onSwitchToSingle}
+          onActivateWorkspace={onActivateWorkspace}
+          onCreateWorkspace={onCreateWorkspace}
+          onDeleteWorkspace={onDeleteWorkspace}
+          onFocusTab={onFocusWorkspaceTab}
+          onCloseTab={onCloseWorkspaceTab}
+          onToggleCollapseGroup={onToggleCollapseGroup}
+          onCloseGroup={onCloseWorkspaceGroup}
+          onRefreshTabs={onRefreshWorkspaceTabs}
+        />
 
         {/* Widgets & Layout Popover */}
         <Popover.Root>

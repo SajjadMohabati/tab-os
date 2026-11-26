@@ -340,5 +340,25 @@
     "save": "ذخیره",
     "cancel": "انصراف",
     "close": "بستن"
+  },
+  "workspace": {
+    "singleMode": "تک‌تب (Single)",
+    "workspaceMode": "ورک‌اسپیس",
+    "singleDesc": "لینک‌ها و جستجوها روی همین تب باز می‌شوند.",
+    "workspaceDesc": "یک گروه تب کروم می‌سازد؛ هر لینک و جستجو در تب جدید داخل همین گروه باز می‌شود و TabOS بسته نمی‌شود.",
+    "newWorkspace": "ورک‌اسپیس جدید",
+    "namePlaceholder": "نام ورک‌اسپیس (مثلاً کار، برنامه‌نویسی)...",
+    "colorLabel": "رنگ گروه تب کروم",
+    "createAndStart": "شروع ورک‌اسپیس",
+    "savedWorkspaces": "ورک‌اسپیس‌ها",
+    "openTabs": "تب‌های این گروه",
+    "noExtraTabs": "هر لینک یا جستجویی باز کنید، در همین گروه تب کروم نمایش داده می‌شود.",
+    "collapseGroup": "جمع کردن گروه",
+    "expandGroup": "باز کردن گروه",
+    "closeGroup": "بستن گروه تب",
+    "switchToSingle": "بازگشت به حالت تک‌تب",
+    "deleteWorkspace": "حذف ورک‌اسپیس",
+    "startedToast": "ورک‌اسپیس «{name}» در گروه تب کروم فعال شد",
+    "closedGroupToast": "گروه تب ورک‌اسپیس بسته شد"
   }
 }
