@@ -281,11 +281,11 @@ export function DesktopTopBar({
         )}
       </div>
 
-      {/* Center: Live Date & Time Pill */}
+      {/* Center: Live Date & Time Pill (true mathematical viewport center!) */}
       <button
         type="button"
         onClick={onOpenCalendar}
-        className="hidden h-8 items-center rounded-full px-3 text-xs font-semibold tabular-nums text-glass-primary transition-all duration-150 hover:bg-black/6 active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/50 dark:hover:bg-white/12 md:inline-flex cursor-pointer"
+        className="absolute left-1/2 hidden h-8 -translate-x-1/2 items-center rounded-full px-3 text-xs font-semibold tabular-nums text-glass-primary transition-all duration-150 hover:bg-black/6 active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/50 dark:hover:bg-white/12 md:inline-flex cursor-pointer"
       >
         {centerDate}
       </button>
