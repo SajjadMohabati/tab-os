@@ -187,7 +187,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   searchMode: "search",
   defaultSearchId: "eng_google",
   activeEngineId: "eng_google",
-  defaultAiId: "ai_chatgpt",
+  defaultAiId: "ai_gemini",
   customEngines: [],
   glass: {
     ...GLASS_PRESETS.crystal.config,

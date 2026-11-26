@@ -1495,7 +1495,7 @@ export function App() {
                     defaultSearchId={
                       settings.defaultSearchId || settings.activeEngineId || "eng_google"
                     }
-                    defaultAiId={settings.defaultAiId || "ai_chatgpt"}
+                    defaultAiId={settings.defaultAiId || "ai_gemini"}
                     customEngines={settings.customEngines}
                     onChangeSearchMode={(searchMode) =>
                       updateSettings({ searchMode })
@@ -1529,7 +1529,7 @@ export function App() {
                             : settings.activeEngineId,
                         defaultAiId:
                           settings.defaultAiId === id
-                            ? "ai_chatgpt"
+                            ? "ai_gemini"
                             : settings.defaultAiId,
                       })
                     }

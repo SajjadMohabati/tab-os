@@ -78,7 +78,7 @@ export function OmniSearchBar({
   const defaultAiEngine = useMemo(
     () =>
       allEngines.find((e) => e.id === defaultAiId && e.category === "ai") ||
-      BUILTIN_SEARCH_ENGINES.find((e) => e.id === "ai_chatgpt")!,
+      BUILTIN_SEARCH_ENGINES.find((e) => e.id === "ai_gemini")!,
     [allEngines, defaultAiId]
   );
 
