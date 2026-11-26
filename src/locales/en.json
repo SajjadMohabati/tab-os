@@ -343,7 +343,8 @@
   "common": {
     "save": "Save",
     "cancel": "Cancel",
-    "close": "Close"
+    "close": "Close",
+    "back": "Back"
   },
   "workspace": {
     "singleMode": "Single Tab",

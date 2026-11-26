@@ -343,7 +343,8 @@
   "common": {
     "save": "ذخیره",
     "cancel": "انصراف",
-    "close": "بستن"
+    "close": "بستن",
+    "back": "برگشت"
   },
   "workspace": {
     "singleMode": "تک‌تب (Single)",

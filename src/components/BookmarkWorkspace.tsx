@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   ArrowLeft,
   ArrowRight,
@@ -38,6 +38,7 @@ interface BookmarkWorkspaceProps {
   layout: LayoutConfig;
   refreshingIds: Record<string, boolean>;
   isSyncing?: boolean;
+  autoFocusSearch?: boolean;
   onNavigateFolder: (folderId: string | null) => void;
   onAddBookmark: () => void;
   onAddFolder: () => void;
@@ -68,6 +69,7 @@ export function BookmarkWorkspace({
   layout,
   refreshingIds,
   isSyncing = false,
+  autoFocusSearch = false,
   onNavigateFolder,
   onAddBookmark,
   onAddFolder,
@@ -85,6 +87,16 @@ export function BookmarkWorkspace({
   onDropIntoFolder,
 }: BookmarkWorkspaceProps) {
   const t = getLocale(lang).bookmarks;
+  const common = getLocale(lang).common;
+  const searchInputRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    if (!autoFocusSearch) return;
+    const id = window.setTimeout(() => {
+      searchInputRef.current?.focus();
+    }, 60);
+    return () => window.clearTimeout(id);
+  }, [autoFocusSearch]);
   const [draggingId, setDraggingId] = useState<string | null>(null);
   const [dropIndicator, setDropIndicator] = useState<{
     targetId: string;
@@ -305,8 +317,31 @@ export function BookmarkWorkspace({
     <div className="flex flex-col gap-4">
       {/* Minimal Floating Breadcrumb & Actions Pill Bar */}
       <div className="flex flex-wrap items-center justify-between gap-2.5">
-        {/* Breadcrumb Path (Drop items onto any breadcrumb to move up!) */}
+        {/* Breadcrumb Path + Back Button when inside a folder */}
         <div className="liquid-glass glass-scroll flex max-w-full items-center gap-1 overflow-x-auto rounded-full px-2 py-1">
+          {currentFolderId !== null && (
+            <button
+              type="button"
+              onClick={() => {
+                const parentId =
+                  breadcrumbs.length > 1
+                    ? breadcrumbs[breadcrumbs.length - 2].id
+                    : null;
+                onNavigateFolder(parentId);
+              }}
+              title={common.back}
+              aria-label={common.back}
+              className="inline-flex min-h-9 shrink-0 items-center gap-1 rounded-full bg-white/12 px-2.5 text-xs font-bold text-glass-primary transition-all hover:bg-white/22 active:scale-95 cursor-pointer"
+            >
+              {lang === "fa" ? (
+                <ArrowRight className="h-3.5 w-3.5 accent-text" />
+              ) : (
+                <ArrowLeft className="h-3.5 w-3.5 accent-text" />
+              )}
+              <span className="hidden sm:inline">{common.back}</span>
+            </button>
+          )}
+
           <button
             type="button"
             onClick={() => onNavigateFolder(null)}
@@ -388,9 +423,24 @@ export function BookmarkWorkspace({
           <div className="liquid-input relative flex h-10 w-full items-center rounded-full px-3 transition-all duration-150 focus-within:ring-2 focus-within:ring-white/30 sm:w-56">
             <Search className="h-3.5 w-3.5 shrink-0 text-glass-muted" />
             <input
+              ref={searchInputRef}
               type="text"
               value={searchQuery}
               onChange={(e) => onSearchQueryChange(e.target.value)}
+              onKeyDown={(e) => {
+                if (
+                  e.key === "Backspace" &&
+                  !searchQuery &&
+                  currentFolderId !== null
+                ) {
+                  e.preventDefault();
+                  const parentId =
+                    breadcrumbs.length > 1
+                      ? breadcrumbs[breadcrumbs.length - 2].id
+                      : null;
+                  onNavigateFolder(parentId);
+                }
+              }}
               placeholder={t.searchPlaceholder}
               className="h-full w-full bg-transparent px-2 text-xs font-medium text-glass-primary placeholder:text-glass-muted outline-none"
             />

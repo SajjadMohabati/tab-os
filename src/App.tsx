@@ -224,6 +224,15 @@ export function App() {
     document.title = "TabOS";
   }, [settings]);
 
+  // Always reset folder navigation & search when returning to Desktop
+  // so reopening the App Drawer starts fresh at Home!
+  useEffect(() => {
+    if (!drawerOpen) {
+      setCurrentFolderId(null);
+      setSearchQuery("");
+    }
+  }, [drawerOpen]);
+
   // Dismiss desktop context menu on click or Escape; Escape also closes App Drawer
   useEffect(() => {
     const onWindowClick = () => setCtxMenu(null);
@@ -1635,6 +1644,7 @@ export function App() {
                 layout={settings.layout}
                 refreshingIds={refreshingIds}
                 isSyncing={isSyncing}
+                autoFocusSearch={drawerOpen}
                 onNavigateFolder={(id) => {
                   setCurrentFolderId(id);
                   setSearchQuery("");
