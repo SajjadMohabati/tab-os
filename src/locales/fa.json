@@ -362,7 +362,12 @@
     "closeGroup": "بستن گروه تب",
     "switchToSingle": "بازگشت به حالت تک‌تب",
     "deleteWorkspace": "حذف ورک‌اسپیس",
+    "saveTabs": "ذخیره تب‌ها",
+    "savedTabsCount": "{count} تب ذخیره",
+    "savedToast": "{count} تب در ورک‌اسپیس «{name}» ذخیره شد",
+    "restoredToast": "ورک‌اسپیس «{name}» با {count} تب بازیابی شد",
+    "switchedExistingToast": "انتقال به ورک‌اسپیس باز «{name}»",
     "startedToast": "ورک‌اسپیس «{name}» در گروه تب کروم فعال شد",
-    "closedGroupToast": "گروه تب ورک‌اسپیس بسته شد"
+    "closedGroupToast": "تب‌ها ذخیره و گروه تب بسته شد"
   }
 }

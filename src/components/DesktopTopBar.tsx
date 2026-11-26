@@ -52,6 +52,7 @@ interface DesktopTopBarProps {
   onFocusWorkspaceTab: (tabId: number) => void;
   onCloseWorkspaceTab: (tabId: number) => void;
   onToggleCollapseGroup: () => void;
+  onSaveWorkspaceTabs: () => void;
   onCloseWorkspaceGroup: () => void;
   onRefreshWorkspaceTabs: () => void;
   onToggleEditMode: () => void;
@@ -90,6 +91,7 @@ export function DesktopTopBar({
   onFocusWorkspaceTab,
   onCloseWorkspaceTab,
   onToggleCollapseGroup,
+  onSaveWorkspaceTabs,
   onCloseWorkspaceGroup,
   onRefreshWorkspaceTabs,
   onToggleEditMode,
@@ -177,6 +179,7 @@ export function DesktopTopBar({
           onFocusTab={onFocusWorkspaceTab}
           onCloseTab={onCloseWorkspaceTab}
           onToggleCollapseGroup={onToggleCollapseGroup}
+          onSaveTabs={onSaveWorkspaceTabs}
           onCloseGroup={onCloseWorkspaceGroup}
           onRefreshTabs={onRefreshWorkspaceTabs}
         />

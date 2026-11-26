@@ -47,9 +47,13 @@ import { openBookmarkUrl, syncWithChromeBookmarks } from "./lib/chromeBridge";
 import {
   closeWorkspaceGroup,
   closeWorkspaceTab,
+  detectCurrentTabGroup,
   ensureWorkspaceGroup,
+  findOpenGroupByName,
   focusWorkspaceTab,
+  getSaveableWorkspaceTabs,
   getWorkspaceGroupTabs,
+  restoreWorkspaceTabs,
   setActiveWorkspaceContext,
   toggleWorkspaceGroupCollapsed,
   ungroupCurrentTab,
@@ -157,7 +161,9 @@ export function App() {
     {}
   );
 
-  // Live Chrome Tab Group Workspace State
+  // Per-Tab Chrome Tab Group Workspace State (NEVER leaks to fresh Cmd+T tabs!)
+  const [tabOsMode, setTabOsMode] = useState<"single" | "workspace">("single");
+  const [tabWorkspaceId, setTabWorkspaceId] = useState<string | null>(null);
   const [activeGroupId, setActiveGroupId] = useState<number | null>(null);
   const [workspaceTabs, setWorkspaceTabs] = useState<WorkspaceTabInfo[]>([]);
   const [isGroupCollapsed, setIsGroupCollapsed] = useState(false);
@@ -531,13 +537,32 @@ export function App() {
   };
 
   // =========================================================
-  // CHROME TAB GROUP WORKSPACE MODE (Single Tab vs Workspace)
+  // CHROME TAB GROUP WORKSPACE MODE (Per-Tab Scoped + Save & Restore!)
   // =========================================================
   const activeWorkspace = useMemo(() => {
     const list = settings.workspaces || [];
-    if (!settings.activeWorkspaceId) return null;
-    return list.find((w) => w.id === settings.activeWorkspaceId) || null;
-  }, [settings.workspaces, settings.activeWorkspaceId]);
+    if (!tabWorkspaceId) return null;
+    return list.find((w) => w.id === tabWorkspaceId) || null;
+  }, [settings.workspaces, tabWorkspaceId]);
+
+  const persistWorkspaceTabs = useCallback(
+    async (wsId: string, gid: number) => {
+      const saveable = await getSaveableWorkspaceTabs(gid);
+      setSettings((prev) => {
+        const list = prev.workspaces || [];
+        const updatedList = list.map((w) =>
+          w.id === wsId
+            ? { ...w, savedTabs: saveable, updatedAt: Date.now() }
+            : w
+        );
+        const next = { ...prev, workspaces: updatedList };
+        saveSettings(next).catch(() => {});
+        return next;
+      });
+      return saveable.length;
+    },
+    []
+  );
 
   const refreshWorkspaceTabs = useCallback(
     async (groupIdOverride?: number | null) => {
@@ -553,8 +578,45 @@ export function App() {
     [activeGroupId]
   );
 
+  // Detect ONLY whether THIS specific tab is already inside a Chrome Tab Group.
+  // Fresh Cmd+T tabs outside a group stay cleanly in Single Tab Mode (zero duplicate groups!).
   useEffect(() => {
-    const isWs = settings.osMode === "workspace" && Boolean(activeWorkspace);
+    if (!hydrated) return;
+    let cancelled = false;
+    detectCurrentTabGroup().then((detected) => {
+      if (cancelled || !detected) return;
+      setActiveGroupId(detected.groupId);
+      setIsGroupCollapsed(detected.collapsed);
+      setTabOsMode("workspace");
+      setActiveWorkspaceContext(true, detected.groupId);
+
+      const list = settings.workspaces || [];
+      const matched = list.find(
+        (w) => w.name.toLowerCase() === detected.title.toLowerCase()
+      );
+      if (matched) {
+        setTabWorkspaceId(matched.id);
+      } else if (detected.title) {
+        const autoProfile: WorkspaceProfile = {
+          id: uid("ws"),
+          name: detected.title,
+          color: detected.color,
+          createdAt: Date.now(),
+        };
+        setTabWorkspaceId(autoProfile.id);
+        updateSettings({ workspaces: [autoProfile, ...list] });
+      }
+      refreshWorkspaceTabs(detected.groupId);
+    });
+    return () => {
+      cancelled = true;
+    };
+    // Run once right after settings hydrate for this tab
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [hydrated]);
+
+  useEffect(() => {
+    const isWs = tabOsMode === "workspace" && Boolean(activeWorkspace);
     setActiveWorkspaceContext(isWs, isWs ? activeGroupId : null);
 
     if (!isWs || typeof activeGroupId !== "number") {
@@ -569,6 +631,9 @@ export function App() {
     if (!c?.tabs) return;
     const onChange = () => {
       refreshWorkspaceTabs(activeGroupId);
+      if (activeWorkspace) {
+        persistWorkspaceTabs(activeWorkspace.id, activeGroupId).catch(() => {});
+      }
     };
     c.tabs.onCreated?.addListener(onChange);
     c.tabs.onRemoved?.addListener(onChange);
@@ -580,49 +645,62 @@ export function App() {
       c.tabs.onUpdated?.removeListener(onChange);
       c.tabs.onMoved?.removeListener(onChange);
     };
-  }, [settings.osMode, activeWorkspace, activeGroupId, refreshWorkspaceTabs]);
-
-  useEffect(() => {
-    if (!hydrated) return;
-    if (
-      settings.osMode === "workspace" &&
-      activeWorkspace &&
-      activeGroupId === null
-    ) {
-      ensureWorkspaceGroup(
-        activeWorkspace.name,
-        activeWorkspace.color,
-        null
-      ).then((gid) => {
-        if (typeof gid === "number") {
-          setActiveGroupId(gid);
-          setActiveWorkspaceContext(true, gid);
-          refreshWorkspaceTabs(gid);
-        }
-      });
-    }
   }, [
-    hydrated,
-    settings.osMode,
+    tabOsMode,
     activeWorkspace,
     activeGroupId,
     refreshWorkspaceTabs,
+    persistWorkspaceTabs,
   ]);
 
   const handleSwitchToSingle = async () => {
+    if (activeWorkspace && typeof activeGroupId === "number") {
+      await persistWorkspaceTabs(activeWorkspace.id, activeGroupId);
+    }
+    setTabOsMode("single");
+    setTabWorkspaceId(null);
     setActiveGroupId(null);
     setIsGroupCollapsed(false);
     setActiveWorkspaceContext(false, null);
-    updateSettings({ osMode: "single" });
     await ungroupCurrentTab();
   };
 
   const handleActivateWorkspace = async (ws: WorkspaceProfile) => {
-    updateSettings({ osMode: "workspace", activeWorkspaceId: ws.id });
+    // Prevent duplicating an already-open Chrome Tab Group with the same Workspace name!
+    const existing = await findOpenGroupByName(ws.name);
+    if (existing && existing.groupId !== activeGroupId) {
+      if (typeof existing.firstTabId === "number") {
+        await focusWorkspaceTab(existing.firstTabId);
+      }
+      showToast(fmt(loc.workspace.switchedExistingToast, { name: ws.name }));
+      return;
+    }
+
+    setTabOsMode("workspace");
+    setTabWorkspaceId(ws.id);
     const gid = await ensureWorkspaceGroup(ws.name, ws.color, activeGroupId);
     setActiveGroupId(gid);
     setIsGroupCollapsed(false);
     setActiveWorkspaceContext(true, gid);
+
+    // Restore any saved tabs if this is a fresh group being reopened!
+    if (
+      typeof gid === "number" &&
+      !existing &&
+      ws.savedTabs &&
+      ws.savedTabs.length > 0
+    ) {
+      const restoredCount = await restoreWorkspaceTabs(gid, ws.savedTabs);
+      await refreshWorkspaceTabs(gid);
+      showToast(
+        fmt(loc.workspace.restoredToast, {
+          name: ws.name,
+          count: restoredCount,
+        })
+      );
+      return;
+    }
+
     await refreshWorkspaceTabs(gid);
     showToast(fmt(loc.workspace.startedToast, { name: ws.name }));
   };
@@ -633,13 +711,12 @@ export function App() {
       name,
       color,
       createdAt: Date.now(),
+      savedTabs: [],
     };
     const nextList = [created, ...(settings.workspaces || [])];
-    updateSettings({
-      osMode: "workspace",
-      workspaces: nextList,
-      activeWorkspaceId: created.id,
-    });
+    updateSettings({ workspaces: nextList });
+    setTabOsMode("workspace");
+    setTabWorkspaceId(created.id);
     const gid = await ensureWorkspaceGroup(
       created.name,
       created.color,
@@ -652,19 +729,26 @@ export function App() {
     showToast(fmt(loc.workspace.startedToast, { name: created.name }));
   };
 
+  const handleSaveWorkspaceTabs = async () => {
+    if (!activeWorkspace || typeof activeGroupId !== "number") return;
+    const count = await persistWorkspaceTabs(activeWorkspace.id, activeGroupId);
+    showToast(
+      fmt(loc.workspace.savedToast, {
+        count,
+        name: activeWorkspace.name,
+      })
+    );
+  };
+
   const handleDeleteWorkspace = async (id: string) => {
     const remaining = (settings.workspaces || []).filter((w) => w.id !== id);
-    if (settings.activeWorkspaceId === id) {
+    updateSettings({ workspaces: remaining });
+    if (tabWorkspaceId === id) {
+      setTabOsMode("single");
+      setTabWorkspaceId(null);
       setActiveGroupId(null);
       setActiveWorkspaceContext(false, null);
-      updateSettings({
-        workspaces: remaining,
-        activeWorkspaceId: remaining[0]?.id || null,
-        osMode: "single",
-      });
       await ungroupCurrentTab();
-    } else {
-      updateSettings({ workspaces: remaining });
     }
   };
 
@@ -676,14 +760,16 @@ export function App() {
   };
 
   const handleCloseWorkspaceGroup = async () => {
-    if (typeof activeGroupId === "number") {
+    if (activeWorkspace && typeof activeGroupId === "number") {
+      await persistWorkspaceTabs(activeWorkspace.id, activeGroupId);
       await closeWorkspaceGroup(activeGroupId, false);
     }
+    setTabOsMode("single");
+    setTabWorkspaceId(null);
     setActiveGroupId(null);
     setWorkspaceTabs([]);
     setIsGroupCollapsed(false);
     setActiveWorkspaceContext(false, null);
-    updateSettings({ osMode: "single" });
     showToast(loc.workspace.closedGroupToast);
   };
 
@@ -1094,7 +1180,7 @@ export function App() {
         editMode={editDesktopMode}
         desktopLocked={isDesktopLocked}
         widgets={settings.widgets}
-        osMode={settings.osMode || "single"}
+        osMode={tabOsMode}
         workspaces={settings.workspaces || []}
         activeWorkspace={activeWorkspace}
         groupTabs={workspaceTabs}
@@ -1106,6 +1192,7 @@ export function App() {
         onFocusWorkspaceTab={handleFocusWorkspaceTab}
         onCloseWorkspaceTab={handleCloseWorkspaceTab}
         onToggleCollapseGroup={handleToggleCollapseGroup}
+        onSaveWorkspaceTabs={handleSaveWorkspaceTabs}
         onCloseWorkspaceGroup={handleCloseWorkspaceGroup}
         onRefreshWorkspaceTabs={() => refreshWorkspaceTabs()}
         onToggleDesktopLocked={handleToggleDesktopLocked}

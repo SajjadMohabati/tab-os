@@ -1,5 +1,6 @@
 import { useState } from "react";
 import {
+  BookmarkCheck,
   Check,
   ChevronDown,
   FolderClosed,
@@ -15,7 +16,7 @@ import type {
   WorkspaceProfile,
   WorkspaceTabInfo,
 } from "../types";
-import { getLocale } from "../lib/i18n";
+import { fmt, getLocale } from "../lib/i18n";
 import { cn } from "../lib/utils";
 import {
   getWorkspaceColorHex,
@@ -36,6 +37,7 @@ interface WorkspacePopoverProps {
   onFocusTab: (tabId: number) => void;
   onCloseTab: (tabId: number) => void;
   onToggleCollapseGroup: () => void;
+  onSaveTabs: () => void;
   onCloseGroup: () => void;
   onRefreshTabs: () => void;
 }
@@ -54,6 +56,7 @@ export function WorkspacePopover({
   onFocusTab,
   onCloseTab,
   onToggleCollapseGroup,
+  onSaveTabs,
   onCloseGroup,
   onRefreshTabs,
 }: WorkspacePopoverProps) {
@@ -196,23 +199,28 @@ export function WorkspacePopover({
                 <div className="flex shrink-0 items-center gap-1">
                   <button
                     type="button"
+                    onClick={onSaveTabs}
+                    title={w.saveTabs}
+                    className="flex h-7 items-center gap-1 rounded-lg px-2 text-[10px] font-bold text-emerald-400 hover:bg-emerald-500/15 cursor-pointer"
+                  >
+                    <BookmarkCheck className="h-3.5 w-3.5" />
+                    <span>{w.saveTabs}</span>
+                  </button>
+                  <button
+                    type="button"
                     onClick={onToggleCollapseGroup}
                     title={isGroupCollapsed ? w.expandGroup : w.collapseGroup}
-                    className="flex h-7 items-center gap-1 rounded-lg px-2 text-[10px] font-bold text-glass-secondary hover:bg-white/10 hover:text-glass-primary cursor-pointer"
+                    className="flex h-7 w-7 items-center justify-center rounded-lg text-glass-secondary hover:bg-white/10 hover:text-glass-primary cursor-pointer"
                   >
-                    <FolderClosed className="h-3 w-3" />
-                    <span>
-                      {isGroupCollapsed ? w.expandGroup : w.collapseGroup}
-                    </span>
+                    <FolderClosed className="h-3.5 w-3.5" />
                   </button>
                   <button
                     type="button"
                     onClick={onCloseGroup}
                     title={w.closeGroup}
-                    className="flex h-7 items-center gap-1 rounded-lg px-2 text-[10px] font-bold text-rose-400 hover:bg-rose-500/15 cursor-pointer"
+                    className="flex h-7 w-7 items-center justify-center rounded-lg text-rose-400 hover:bg-rose-500/15 cursor-pointer"
                   >
-                    <X className="h-3 w-3" />
-                    <span>{w.closeGroup}</span>
+                    <X className="h-3.5 w-3.5" />
                   </button>
                 </div>
               </div>
@@ -375,6 +383,13 @@ export function WorkspacePopover({
                             className="h-2.5 w-2.5 shrink-0 rounded-full"
                           />
                           <span className="truncate">{ws.name}</span>
+                          {ws.savedTabs && ws.savedTabs.length > 0 && (
+                            <span className="shrink-0 rounded-full bg-white/10 px-1.5 py-0.5 text-[10px] font-medium text-glass-muted">
+                              {fmt(w.savedTabsCount, {
+                                count: ws.savedTabs.length,
+                              })}
+                            </span>
+                          )}
                         </div>
                         <div className="flex shrink-0 items-center gap-1">
                           {selected && <Check className="h-3.5 w-3.5 accent-text" />}

@@ -362,7 +362,12 @@
     "closeGroup": "Close Tab Group",
     "switchToSingle": "Exit to Single Mode",
     "deleteWorkspace": "Delete Workspace",
+    "saveTabs": "Save Tabs",
+    "savedTabsCount": "{count} saved",
+    "savedToast": "Saved {count} tabs to \"{name}\"",
+    "restoredToast": "Restored \"{name}\" ({count} tabs)",
+    "switchedExistingToast": "Switched to open workspace \"{name}\"",
     "startedToast": "Workspace \"{name}\" active in Chrome Tab Group",
-    "closedGroupToast": "Closed workspace tab group"
+    "closedGroupToast": "Workspace saved & tab group closed"
   }
 }

@@ -150,11 +150,19 @@ export type WorkspaceColor =
   | "yellow"
   | "grey";
 
+export interface SavedWorkspaceTab {
+  title: string;
+  url: string;
+  favIconUrl?: string;
+}
+
 export interface WorkspaceProfile {
   id: string;
   name: string;
   color: WorkspaceColor;
   createdAt: number;
+  updatedAt?: number;
+  savedTabs?: SavedWorkspaceTab[];
 }
 
 export interface WorkspaceTabInfo {

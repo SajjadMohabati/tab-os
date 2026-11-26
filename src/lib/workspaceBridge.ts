@@ -1,4 +1,9 @@
-import type { WorkspaceColor, WorkspaceTabInfo } from "../types";
+import type {
+  SavedWorkspaceTab,
+  WorkspaceColor,
+  WorkspaceTabInfo,
+} from "../types";
+import { isSafeNavigationUrl } from "./utils";
 
 export const WORKSPACE_COLORS: Array<{
   id: WorkspaceColor;
@@ -242,4 +247,118 @@ export async function ungroupCurrentTab(): Promise<void> {
   } catch {
     // ignore
   }
+}
+
+/**
+ * Inspects ONLY the current tab to check whether it already belongs to a Chrome Tab Group.
+ * Returns null for fresh Cmd+T tabs outside any group — preventing accidental duplicate groups!
+ */
+export async function detectCurrentTabGroup(): Promise<{
+  groupId: number;
+  title: string;
+  color: WorkspaceColor;
+  collapsed: boolean;
+} | null> {
+  const c = getChromeApi();
+  if (!c?.tabs?.getCurrent || !c?.tabGroups?.get) return null;
+  try {
+    const tab = await c.tabs.getCurrent();
+    if (typeof tab?.groupId !== "number" || tab.groupId < 0) {
+      return null;
+    }
+    const group = await c.tabGroups.get(tab.groupId);
+    if (!group) return null;
+    return {
+      groupId: group.id,
+      title: group.title || "",
+      color: (group.color as WorkspaceColor) || "blue",
+      collapsed: Boolean(group.collapsed),
+    };
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Checks if a Chrome Tab Group with the given Workspace name is ALREADY open in Chrome,
+ * so clicking a saved Workspace focuses the existing group instead of duplicating it!
+ */
+export async function findOpenGroupByName(
+  title: string
+): Promise<{ groupId: number; firstTabId?: number } | null> {
+  const c = getChromeApi();
+  if (!c?.tabGroups?.query) return null;
+  try {
+    const groups = await c.tabGroups.query({ title: title.slice(0, 32) });
+    if (!Array.isArray(groups) || groups.length === 0) return null;
+    const grp = groups[0];
+    if (typeof grp?.id !== "number") return null;
+    const tabs = c.tabs?.query ? await c.tabs.query({ groupId: grp.id }) : [];
+    const firstTabId =
+      Array.isArray(tabs) && typeof tabs[0]?.id === "number"
+        ? tabs[0].id
+        : undefined;
+    return { groupId: grp.id, firstTabId };
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Extracts all saveable web tabs (http/https, excluding the TabOS new-tab itself)
+ * from the active Chrome Tab Group for persistent Workspace saving.
+ */
+export async function getSaveableWorkspaceTabs(
+  groupId: number
+): Promise<SavedWorkspaceTab[]> {
+  const tabs = await getWorkspaceGroupTabs(groupId);
+  const seen = new Set<string>();
+  const saved: SavedWorkspaceTab[] = [];
+  for (const t of tabs) {
+    if (!t.url || !isSafeNavigationUrl(t.url)) continue;
+    if (t.url.startsWith("chrome-extension://") || t.url.startsWith("chrome://")) {
+      continue;
+    }
+    if (seen.has(t.url)) continue;
+    seen.add(t.url);
+    saved.push({
+      title: t.title || t.url,
+      url: t.url,
+      favIconUrl: t.favIconUrl,
+    });
+  }
+  return saved;
+}
+
+/**
+ * Reopens all saved tabs of a Workspace inside the given Chrome Tab Group.
+ */
+export async function restoreWorkspaceTabs(
+  groupId: number,
+  savedTabs: SavedWorkspaceTab[]
+): Promise<number> {
+  const c = getChromeApi();
+  if (!c?.tabs?.create || !Array.isArray(savedTabs) || savedTabs.length === 0) {
+    return 0;
+  }
+  const safeTabs = savedTabs.filter((t) => isSafeNavigationUrl(t.url));
+  const createdIds: number[] = [];
+  for (const item of safeTabs) {
+    try {
+      const created = await c.tabs.create({ url: item.url, active: false });
+      if (typeof created?.id === "number") {
+        createdIds.push(created.id);
+      }
+    } catch {
+      // ignore individual tab failure
+    }
+  }
+  if (createdIds.length > 0 && c.tabs?.group) {
+    try {
+      await c.tabs.group({ tabIds: createdIds, groupId });
+    } catch {
+      // ignore
+    }
+  }
+  return createdIds.length;
 }
