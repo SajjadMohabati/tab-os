@@ -214,6 +214,14 @@ export function App() {
   const [searchQuery, setSearchQuery] = useState("");
   /** True OS GNOME Launchpad App Drawer Overlay state (no web-page scroll!) */
   const [drawerOpen, setDrawerOpen] = useState(false);
+  /** One-time onboarding cue — permanently dismissed once the user discovers App Drawer, and auto-fades after 6s */
+  const [showScrollHint, setShowScrollHint] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem("tabos_drawer_discovered_v1") !== "1";
+    } catch {
+      return false;
+    }
+  });
   /** Real Desktop Right-Click Context Menu position */
   const [ctxMenu, setCtxMenu] = useState<{ x: number; y: number } | null>(null);
   /** Universal Right-Click Context Menu distinguishing Web Sites vs Native TabOS Apps */
@@ -552,6 +560,22 @@ export function App() {
     if (allBms.length === 0) return;
     triggerHdIconBatch(allBms, true);
   }, [nodes, triggerHdIconBatch]);
+
+  // Auto-hide onboarding scroll cue after 6s, and permanently dismiss once user opens App Drawer
+  useEffect(() => {
+    if (!showScrollHint) return;
+    if (drawerOpen) {
+      setShowScrollHint(false);
+      try {
+        localStorage.setItem("tabos_drawer_discovered_v1", "1");
+      } catch {
+        // ignore
+      }
+      return;
+    }
+    const id = window.setTimeout(() => setShowScrollHint(false), 6000);
+    return () => window.clearTimeout(id);
+  }, [showScrollHint, drawerOpen]);
 
   // Defer bulk HD icon downloads: on idle Desktop, ONLY fetch missing icons for Dock & Desktop shortcuts!
   // Full Chrome bookmark tree icons load lazily only when the user actually opens the App Drawer.
@@ -2033,15 +2057,23 @@ export function App() {
             );
           })}
 
-        {/* Subtle "Don't Make Me Think" Apps Drawer Discovery Cue */}
-        <button
-          type="button"
-          onClick={scrollToOverview}
-          className="fixed bottom-20 left-1/2 z-20 hidden -translate-x-1/2 select-none items-center gap-1.5 rounded-full px-3 py-1 text-[11px] font-medium text-glass-muted transition-all duration-200 hover:bg-white/10 hover:text-glass-primary md:inline-flex cursor-pointer"
-        >
-          <span>{loc.scrollForApps}</span>
-          <ChevronDown className="animate-gentle-bob h-3.5 w-3.5" />
-        </button>
+        {/* One-Time Subtle Onboarding Cue (auto-fades after 6s & never returns once discovered) */}
+        <AnimatePresence>
+          {showScrollHint && !drawerOpen && (
+            <motion.button
+              type="button"
+              initial={{ opacity: 0, y: 6 }}
+              animate={{ opacity: 0.85, y: 0 }}
+              exit={{ opacity: 0, y: 6 }}
+              transition={{ duration: 0.45, ease: [0.16, 1, 0.3, 1] }}
+              onClick={scrollToOverview}
+              className="fixed bottom-20 left-1/2 z-20 hidden -translate-x-1/2 select-none items-center gap-1.5 rounded-full px-3 py-1 text-[11px] font-medium text-glass-muted transition-colors duration-200 hover:bg-white/10 hover:text-glass-primary md:inline-flex cursor-pointer"
+            >
+              <span>{loc.scrollForApps}</span>
+              <ChevronDown className="animate-gentle-bob h-3.5 w-3.5" />
+            </motion.button>
+          )}
+        </AnimatePresence>
       </section>
 
       {/* =========================================================
