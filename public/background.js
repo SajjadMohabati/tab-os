@@ -1,15 +1,298 @@
 // TabOS - Manifest V3 Background Service Worker
 // Discovers & downloads the highest-resolution icon available for any URL (CORS-free)
 
-chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
+chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   if (message?.type === "FETCH_HD_ICON" && message?.url) {
     discoverBestIconDataUrl(message.url)
       .then((result) => sendResponse({ ok: true, ...result }))
       .catch((err) => sendResponse({ ok: false, error: String(err) }));
     return true; // keep channel open for async response
   }
+
+  if (message?.type === "ASK_AI_PROMPT" && message?.targetUrl && message?.prompt) {
+    handleAskAiPrompt({
+      engineId: String(message.engineId || ""),
+      targetUrl: String(message.targetUrl),
+      prompt: String(message.prompt),
+      newTab: Boolean(message.newTab),
+      senderTabId: sender?.tab?.id,
+    })
+      .then(() => sendResponse({ ok: true }))
+      .catch((err) => sendResponse({ ok: false, error: String(err) }));
+    return true;
+  }
+
   return false;
 });
+
+/**
+ * Opens an AI web app (Gemini, ChatGPT, Claude, Grok, DeepSeek, Copilot)
+ * and automatically types + submits the user's prompt as soon as the editor mounts.
+ */
+async function handleAskAiPrompt({ engineId, targetUrl, prompt, newTab, senderTabId }) {
+  const parsed = new URL(targetUrl);
+  if (parsed.protocol !== "https:" && parsed.protocol !== "http:") {
+    throw new Error("Unsupported protocol");
+  }
+
+  let tabId;
+  if (!newTab && typeof senderTabId === "number") {
+    const updated = await chrome.tabs.update(senderTabId, { url: targetUrl });
+    tabId = updated?.id ?? senderTabId;
+  } else {
+    const created = await chrome.tabs.create({ url: targetUrl, active: true });
+    tabId = created?.id;
+  }
+  if (typeof tabId !== "number") return;
+
+  let done = false;
+  const cleanup = () => {
+    if (done) return;
+    done = true;
+    chrome.tabs.onUpdated.removeListener(onUpdated);
+    clearTimeout(safetyTimer);
+  };
+
+  const safetyTimer = setTimeout(cleanup, 25000);
+
+  const onUpdated = (updatedId, changeInfo, tab) => {
+    if (updatedId !== tabId || changeInfo.status !== "complete") return;
+    if (!tab?.url || !tab.url.startsWith("http")) return;
+    cleanup();
+
+    chrome.scripting
+      .executeScript({
+        target: { tabId },
+        func: injectAndSubmitAiPrompt,
+        args: [engineId, prompt],
+      })
+      .catch(() => {});
+  };
+
+  chrome.tabs.onUpdated.addListener(onUpdated);
+}
+
+/**
+ * Injected directly into the target AI tab via chrome.scripting.executeScript.
+ * Must be 100% self-contained (no outer closures).
+ */
+function injectAndSubmitAiPrompt(engineId, promptText) {
+  const PROFILES = {
+    ai_gemini: {
+      editors: [
+        'div.ql-editor[contenteditable="true"]',
+        'rich-textarea div[contenteditable="true"]',
+        'div[contenteditable="true"][aria-label*="prompt" i]',
+        'div[contenteditable="true"][role="textbox"]',
+        'div[contenteditable="true"]',
+      ],
+      sends: [
+        'button.send-button',
+        'button[aria-label*="Send message" i]',
+        'button[aria-label*="Send" i]',
+        'button[aria-label*="ارسال"]',
+        'button[mattooltip*="Send" i]',
+      ],
+    },
+    ai_chatgpt: {
+      editors: [
+        '#prompt-textarea',
+        'div.ProseMirror[contenteditable="true"]',
+        'textarea[name="prompt-textarea"]',
+        'div[contenteditable="true"]',
+      ],
+      sends: [
+        'button[data-testid="send-button"]',
+        'button[aria-label*="Send prompt" i]',
+        'button[aria-label*="Send" i]',
+      ],
+    },
+    ai_claude: {
+      editors: [
+        'div.ProseMirror[contenteditable="true"]',
+        'fieldset div[contenteditable="true"]',
+        'div[contenteditable="true"][role="textbox"]',
+        'div[contenteditable="true"]',
+      ],
+      sends: [
+        'button[aria-label*="Send Message" i]',
+        'button[aria-label*="Send message" i]',
+        'button[aria-label*="Send" i]',
+      ],
+    },
+    ai_deepseek: {
+      editors: [
+        'textarea#chat-input',
+        'textarea[placeholder*="DeepSeek" i]',
+        'textarea',
+      ],
+      sends: [
+        'div[role="button"][aria-disabled="false"]:has(svg)',
+        'button[type="submit"]',
+        'button[aria-label*="Send" i]',
+      ],
+    },
+    ai_grok: {
+      editors: [
+        'textarea',
+        'div.ProseMirror[contenteditable="true"]',
+        'div[contenteditable="true"]',
+      ],
+      sends: [
+        'button[aria-label*="Submit" i]',
+        'button[aria-label*="Send" i]',
+        'button[type="submit"]',
+      ],
+    },
+    ai_copilot: {
+      editors: [
+        'textarea#userInput',
+        'textarea[placeholder*="Message" i]',
+        'textarea',
+        'div[contenteditable="true"]',
+      ],
+      sends: [
+        'button[aria-label*="Submit" i]',
+        'button[aria-label*="Send" i]',
+        'button[type="submit"]',
+      ],
+    },
+  };
+
+  const profile = PROFILES[engineId] || {
+    editors: ['textarea', 'div[contenteditable="true"]'],
+    sends: ['button[type="submit"]', 'button[aria-label*="Send" i]'],
+  };
+
+  const isVisible = (el) => {
+    if (!el) return false;
+    const rect = el.getBoundingClientRect();
+    return rect.width > 10 && rect.height > 10;
+  };
+
+  const findEditor = () => {
+    for (const sel of profile.editors) {
+      const candidates = document.querySelectorAll(sel);
+      for (const el of candidates) {
+        if (isVisible(el)) return el;
+      }
+    }
+    return null;
+  };
+
+  const findEnabledSend = () => {
+    for (const sel of profile.sends) {
+      try {
+        const candidates = document.querySelectorAll(sel);
+        for (const btn of candidates) {
+          if (!isVisible(btn)) continue;
+          const disabled =
+            btn.disabled ||
+            btn.getAttribute("aria-disabled") === "true" ||
+            btn.classList.contains("disabled");
+          if (!disabled) return btn;
+        }
+      } catch {
+        // ignore unsupported :has() selector on older engines
+      }
+    }
+    return null;
+  };
+
+  const fillEditor = (el, text) => {
+    el.focus();
+    if (el.tagName === "TEXTAREA" || el.tagName === "INPUT") {
+      const proto =
+        el.tagName === "TEXTAREA"
+          ? window.HTMLTextAreaElement.prototype
+          : window.HTMLInputElement.prototype;
+      const setter = Object.getOwnPropertyDescriptor(proto, "value")?.set;
+      if (setter) {
+        setter.call(el, text);
+      } else {
+        el.value = text;
+      }
+      el.dispatchEvent(new Event("input", { bubbles: true }));
+      el.dispatchEvent(new Event("change", { bubbles: true }));
+      return;
+    }
+
+    // ContentEditable (Gemini Quill, ChatGPT/Claude ProseMirror)
+    try {
+      const sel = window.getSelection();
+      const range = document.createRange();
+      range.selectNodeContents(el);
+      sel?.removeAllRanges();
+      sel?.addRange(range);
+      const ok = document.execCommand("insertText", false, text);
+      if (!ok || !el.textContent?.includes(text.slice(0, 12))) {
+        el.textContent = text;
+      }
+    } catch {
+      el.textContent = text;
+    }
+    el.dispatchEvent(
+      new InputEvent("input", {
+        bubbles: true,
+        cancelable: true,
+        inputType: "insertText",
+        data: text,
+      })
+    );
+  };
+
+  const triggerEnterFallback = (el) => {
+    el.focus();
+    const evInit = {
+      key: "Enter",
+      code: "Enter",
+      keyCode: 13,
+      which: 13,
+      bubbles: true,
+      cancelable: true,
+    };
+    el.dispatchEvent(new KeyboardEvent("keydown", evInit));
+    el.dispatchEvent(new KeyboardEvent("keypress", evInit));
+    el.dispatchEvent(new KeyboardEvent("keyup", evInit));
+  };
+
+  const deadline = Date.now() + 15000;
+  let injected = false;
+
+  const pollForEditor = () => {
+    if (injected || Date.now() > deadline) return;
+    const editor = findEditor();
+    if (!editor) {
+      setTimeout(pollForEditor, 250);
+      return;
+    }
+
+    injected = true;
+    // Slight settle delay for SPA hydration (especially Gemini Angular & Claude React)
+    setTimeout(() => {
+      fillEditor(editor, promptText);
+
+      // Poll up to 2.5s for the Send button to become active, then click it!
+      let attempts = 0;
+      const trySubmit = () => {
+        attempts += 1;
+        const btn = findEnabledSend();
+        if (btn) {
+          btn.click();
+          return;
+        }
+        if (attempts < 14) {
+          setTimeout(trySubmit, 180);
+        } else {
+          triggerEnterFallback(editor);
+        }
+      };
+      setTimeout(trySubmit, 280);
+    }, 350);
+  };
+
+  pollForEditor();
+}
 
 function parseSizeValue(sizesAttr) {
   if (!sizesAttr) return 0;

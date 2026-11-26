@@ -23,6 +23,7 @@
     "history",
     "sessions",
     "tabs",
+    "scripting",
     "storage",
     "unlimitedStorage",
     "favicon"

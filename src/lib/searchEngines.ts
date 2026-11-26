@@ -33,7 +33,7 @@ export const BUILTIN_SEARCH_ENGINES: SearchEngineItem[] = [
     id: "ai_gemini",
     name: "Gemini",
     category: "ai",
-    urlTemplate: "https://www.google.com/search?udm=50&q=%s",
+    urlTemplate: "https://gemini.google.com/app",
     badge: "GM",
     color: "#60a5fa",
   },

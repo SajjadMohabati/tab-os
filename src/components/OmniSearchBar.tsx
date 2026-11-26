@@ -11,7 +11,7 @@ import {
 } from "lucide-react";
 import { Popover } from "radix-ui";
 import type { SearchEngineCategory, SearchEngineItem } from "../types";
-import { openBookmarkUrl } from "../lib/chromeBridge";
+import { launchAiPrompt, openBookmarkUrl } from "../lib/chromeBridge";
 import { fmt, getLocale } from "../lib/i18n";
 import {
   BUILTIN_SEARCH_ENGINES,
@@ -74,7 +74,10 @@ export function OmniSearchBar({
     const q = query.trim();
     if (!q) return;
     const url = buildSearchUrl(engine.urlTemplate, q);
-    if (url) {
+    if (!url) return;
+    if (engine.category === "ai") {
+      launchAiPrompt(engine.id, url, q, newTab);
+    } else {
       openBookmarkUrl(url, newTab);
     }
   };

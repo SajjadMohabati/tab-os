@@ -830,3 +830,46 @@ export function openMultipleUrls(urls: string[]): void {
     window.open(url, "_blank", "noopener,noreferrer");
   });
 }
+
+const AUTO_SUBMIT_AI_BASE_URLS: Record<string, string> = {
+  ai_gemini: "https://gemini.google.com/app",
+  ai_chatgpt: "https://chatgpt.com/",
+  ai_claude: "https://claude.ai/new",
+  ai_grok: "https://grok.com/",
+  ai_deepseek: "https://chat.deepseek.com/",
+  ai_copilot: "https://copilot.microsoft.com/",
+};
+
+/**
+ * Opens an AI assistant and automatically types + submits the prompt via background.js
+ * (using chrome.scripting) so the user never has to press Send manually.
+ */
+export function launchAiPrompt(
+  engineId: string,
+  fallbackUrl: string,
+  prompt: string,
+  newTab = false
+): void {
+  const c = getChromeApi();
+  const baseUrl = AUTO_SUBMIT_AI_BASE_URLS[engineId];
+
+  if (baseUrl && c?.runtime?.sendMessage) {
+    c.runtime.sendMessage(
+      {
+        type: "ASK_AI_PROMPT",
+        engineId,
+        targetUrl: baseUrl,
+        prompt,
+        newTab,
+      },
+      () => {
+        if (c.runtime.lastError) {
+          openBookmarkUrl(fallbackUrl, newTab);
+        }
+      }
+    );
+    return;
+  }
+
+  openBookmarkUrl(fallbackUrl, newTab);
+}
