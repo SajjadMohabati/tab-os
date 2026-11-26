@@ -917,6 +917,23 @@ export function launchAiPrompt(
   openBookmarkUrl(fallbackUrl, openInNewTab);
 }
 
+/**
+ * Opens any website inside Chrome's native Side Panel (via chrome.sidePanel).
+ */
+export function openInChromeSidePanel(url: string, title?: string): void {
+  if (!isSafeNavigationUrl(url)) return;
+  const c = getChromeApi();
+  if (c?.runtime?.sendMessage) {
+    c.runtime.sendMessage({
+      type: "OPEN_IN_SIDE_PANEL",
+      url,
+      title: title || deriveTitleFromUrl(url),
+    });
+    return;
+  }
+  window.open(url, "_blank", "noopener,noreferrer");
+}
+
 // ============================================================================
 // NATIVE 2-WAY LIVE CHROME BOOKMARKS ENGINE (Chrome as Single Source of Truth)
 // ============================================================================

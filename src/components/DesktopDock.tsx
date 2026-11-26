@@ -40,6 +40,9 @@ interface DesktopDockProps {
   onOpenNativeApp: (appId: NativeAppId) => void;
   onFocusWindow: (winId: string) => void;
   onCloseWindow: (winId: string) => void;
+  onContextMenuBookmark?: (e: React.MouseEvent, node: BookmarkNode) => void;
+  onContextMenuNativeApp?: (e: React.MouseEvent, appId: NativeAppId) => void;
+  onContextMenuWindow?: (e: React.MouseEvent, win: DesktopWindowInstance) => void;
 }
 
 const WAVE_DISTANCE = 148;
@@ -55,6 +58,7 @@ interface DockTileWrapperProps {
   draggable?: boolean;
   isDraggingSelf?: boolean;
   onClick: (e: React.MouseEvent<HTMLButtonElement>) => void;
+  onContextMenu?: (e: React.MouseEvent<HTMLButtonElement>) => void;
   onDragStart?: (e: React.DragEvent<HTMLDivElement>) => void;
   onDrag?: (e: React.DragEvent<HTMLDivElement>) => void;
   onDragOver?: (e: React.DragEvent<HTMLDivElement>) => void;
@@ -80,6 +84,7 @@ function DockTile({
   draggable,
   isDraggingSelf,
   onClick,
+  onContextMenu,
   onDragStart,
   onDrag,
   onDragOver,
@@ -131,6 +136,7 @@ function DockTile({
           type="button"
           aria-label={label}
           onClick={onClick}
+          onContextMenu={onContextMenu}
           style={{ width: size, height: size }}
           whileTap={{ scale: 0.9 }}
           className="relative flex items-center justify-center overflow-hidden rounded-[22%] shadow-[0_6px_16px_-4px_rgba(0,0,0,0.48),inset_0_1px_0.5px_rgba(255,255,255,0.38)] transition-[box-shadow] duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/70 cursor-pointer"
@@ -261,6 +267,9 @@ export function DesktopDock({
   onOpenNativeApp,
   onFocusWindow,
   onCloseWindow,
+  onContextMenuBookmark,
+  onContextMenuNativeApp,
+  onContextMenuWindow,
 }: DesktopDockProps) {
   const t = getLocale(lang);
   const mouseX = useMotionValue(Infinity);
@@ -452,6 +461,7 @@ export function DesktopDock({
                     openBookmarkUrl(node.url, e.metaKey || e.ctrlKey);
                   }
                 }}
+                onContextMenu={(e) => onContextMenuBookmark?.(e, node)}
               >
                 <UniformDockBookmarkIcon node={node} />
               </DockTile>
@@ -476,6 +486,7 @@ export function DesktopDock({
                   label={label}
                   active={activeNativeApps.has(appId)}
                   onClick={() => onOpenNativeApp(appId)}
+                  onContextMenu={(e) => onContextMenuNativeApp?.(e, appId)}
                 >
                   <NativeAppIcon appId={appId} className="rounded-none" />
                 </DockTile>
@@ -508,6 +519,7 @@ export function DesktopDock({
                     label={win.title}
                     active={!win.minimized}
                     onClick={() => onFocusWindow(win.id)}
+                    onContextMenu={(e) => onContextMenuWindow?.(e, win)}
                   >
                     {win.kind === "native" && win.nativeAppId ? (
                       <NativeAppIcon

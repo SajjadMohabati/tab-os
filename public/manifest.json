@@ -10,6 +10,18 @@
   "background": {
     "service_worker": "background.js"
   },
+  "side_panel": {
+    "default_path": "sidepanel.html"
+  },
+  "declarative_net_request": {
+    "rule_resources": [
+      {
+        "id": "iframe_rules",
+        "enabled": true,
+        "path": "iframe_rules.json"
+      }
+    ]
+  },
   "icons": {
     "16": "icons/icon16.png",
     "48": "icons/icon48.png",
@@ -24,6 +36,8 @@
     "sessions",
     "tabs",
     "tabGroups",
+    "sidePanel",
+    "declarativeNetRequest",
     "scripting",
     "storage",
     "unlimitedStorage",

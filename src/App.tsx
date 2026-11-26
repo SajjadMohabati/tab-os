@@ -8,17 +8,24 @@ import {
   useState,
 } from "react";
 import {
+  AppWindow,
   CheckCircle2,
   ChevronDown,
+  ExternalLink,
   Folder,
   FolderPlus,
   Image as ImageIcon,
   LayoutGrid,
+  Monitor,
   Move,
+  PanelRight,
+  Pencil,
+  Pin,
   Plus,
   RefreshCw,
   SlidersHorizontal,
   Sparkles,
+  Trash2,
   X,
 } from "lucide-react";
 import { Dialog } from "radix-ui";
@@ -56,6 +63,7 @@ import {
   loadLiveChromeBookmarks,
   moveChromeBookmarkNode,
   openBookmarkUrl,
+  openInChromeSidePanel,
   subscribeChromeBookmarks,
   updateChromeBookmarkNode,
 } from "./lib/chromeBridge";
@@ -165,6 +173,13 @@ export function App() {
   const [drawerOpen, setDrawerOpen] = useState(false);
   /** Real Desktop Right-Click Context Menu position */
   const [ctxMenu, setCtxMenu] = useState<{ x: number; y: number } | null>(null);
+  /** Universal Right-Click Context Menu distinguishing Web Sites vs Native TabOS Apps */
+  const [itemCtxMenu, setItemCtxMenu] = useState<
+    | { x: number; y: number; kind: "site"; node: BookmarkNode }
+    | { x: number; y: number; kind: "native"; appId: NativeAppId }
+    | { x: number; y: number; kind: "window"; win: DesktopWindowInstance }
+    | null
+  >(null);
 
   // Drawers & Modals
   const [calendarOpen, setCalendarOpen] = useState(false);
@@ -574,6 +589,100 @@ export function App() {
     },
     [desktopWindows, focusDesktopWindow, settings.lang]
   );
+
+  // Open any Web Site (e.g. Telegram Web, ChatGPT, GitHub) inside a floating multi-window TabOS iframe!
+  const openWebWindow = useCallback(
+    (title: string, url: string, iconDataUrl?: string) => {
+      setDrawerOpen(false);
+      const existing = desktopWindows.find(
+        (w) => w.kind === "web" && w.url === url
+      );
+      if (existing) {
+        focusDesktopWindow(existing.id);
+        return;
+      }
+      topWindowZRef.current += 1;
+      const nextZ = topWindowZRef.current;
+      const offset = (desktopWindows.length % 5) * 32;
+      const w = Math.min(540, Math.max(360, window.innerWidth - 64));
+      const h = Math.min(640, Math.max(420, window.innerHeight - 140));
+      const win: DesktopWindowInstance = {
+        id: uid("win_web"),
+        kind: "web",
+        title,
+        url,
+        iconDataUrl,
+        x: Math.max(24, Math.min(window.innerWidth - w - 24, 72 + offset)),
+        y: Math.max(58, Math.min(window.innerHeight - h - 90, 68 + offset)),
+        width: w,
+        height: h,
+        minimized: false,
+        maximized: false,
+        zIndex: nextZ,
+      };
+      setDesktopWindows((prev) => [...prev, win]);
+    },
+    [desktopWindows, focusDesktopWindow]
+  );
+
+  const clampCtxPos = (clientX: number, clientY: number, menuH = 290) => ({
+    x: Math.max(12, Math.min(clientX, window.innerWidth - 244)),
+    y: Math.max(48, Math.min(clientY, window.innerHeight - menuH)),
+  });
+
+  const handleOpenItemCtxMenu = useCallback(
+    (e: React.MouseEvent, node: BookmarkNode) => {
+      if (node.type === "folder") return;
+      e.preventDefault();
+      e.stopPropagation();
+      setCtxMenu(null);
+      if (node.nativeAppId) {
+        const pos = clampCtxPos(e.clientX, e.clientY, 170);
+        setItemCtxMenu({ ...pos, kind: "native", appId: node.nativeAppId });
+      } else if (node.url) {
+        const pos = clampCtxPos(e.clientX, e.clientY, 310);
+        setItemCtxMenu({ ...pos, kind: "site", node });
+      }
+    },
+    []
+  );
+
+  const handleOpenNativeCtxMenu = useCallback(
+    (e: React.MouseEvent, appId: NativeAppId) => {
+      e.preventDefault();
+      e.stopPropagation();
+      setCtxMenu(null);
+      const pos = clampCtxPos(e.clientX, e.clientY, 170);
+      setItemCtxMenu({ ...pos, kind: "native", appId });
+    },
+    []
+  );
+
+  const handleOpenWindowCtxMenu = useCallback(
+    (e: React.MouseEvent, win: DesktopWindowInstance) => {
+      e.preventDefault();
+      e.stopPropagation();
+      setCtxMenu(null);
+      const pos = clampCtxPos(e.clientX, e.clientY, 180);
+      setItemCtxMenu({ ...pos, kind: "window", win });
+    },
+    []
+  );
+
+  // Dismiss itemCtxMenu on outside click or Escape
+  useEffect(() => {
+    if (!itemCtxMenu) return;
+    const close = () => setItemCtxMenu(null);
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setItemCtxMenu(null);
+    };
+    window.addEventListener("click", close);
+    window.addEventListener("keydown", onKey);
+    return () => {
+      window.removeEventListener("click", close);
+      window.removeEventListener("keydown", onKey);
+    };
+  }, [itemCtxMenu]);
 
   const handleRefreshSingleHdIcon = async (node: BookmarkNode) => {
     if (!node.url) return;
@@ -1466,6 +1575,7 @@ export function App() {
       return;
     }
     e.preventDefault();
+    setItemCtxMenu(null);
     const x = Math.min(e.clientX, window.innerWidth - 240);
     const y = Math.min(e.clientY, window.innerHeight - 280);
     setCtxMenu({ x: Math.max(12, x), y: Math.max(48, y) });
@@ -1617,10 +1727,13 @@ export function App() {
                   if (item.type === "folder") {
                     setCurrentFolderId(item.id);
                     scrollToOverview();
+                  } else if (item.nativeAppId) {
+                    handleOpenNativeApp(item.nativeAppId);
                   } else if (item.url) {
                     openBookmarkUrl(item.url, e.metaKey || e.ctrlKey);
                   }
                 }}
+                onContextMenu={(e) => handleOpenItemCtxMenu(e, item)}
                 className="group relative flex w-22 flex-col items-center gap-1.5 rounded-2xl p-1.5 select-none transition-all duration-200 hover:bg-white/8 active:scale-95 cursor-pointer"
               >
                 <div className="liquid-squircle relative flex h-14 w-14 items-center justify-center rounded-[18px] p-2">
@@ -1899,6 +2012,15 @@ export function App() {
                 refreshingIds={refreshingIds}
                 autoFocusSearch={drawerOpen}
                 onOpenNativeApp={handleOpenNativeApp}
+                onOpenInSidePanel={(url, title) =>
+                  openInChromeSidePanel(url, title)
+                }
+                onOpenInWindow={(node) => {
+                  if (node.url) {
+                    openWebWindow(node.title, node.url, node.iconDataUrl);
+                  }
+                }}
+                onContextMenuNode={handleOpenItemCtxMenu}
                 onNavigateFolder={(id) => {
                   setCurrentFolderId(id);
                   setSearchQuery("");
@@ -2054,6 +2176,286 @@ export function App() {
               <SlidersHorizontal className="h-3.5 w-3.5 accent-text" />
               <span>{loc.topbar.ctxGlassStudio}</span>
             </button>
+          </motion.div>
+        )}
+      </AnimatePresence>
+
+      {/* =========================================================
+          UNIVERSAL RIGHT-CLICK CONTEXT MENU (Web Sites vs Native TabOS Apps)
+         ========================================================= */}
+      <AnimatePresence>
+        {itemCtxMenu && (
+          <motion.div
+            initial={{ opacity: 0, scale: 0.94, y: -4 }}
+            animate={{ opacity: 1, scale: 1, y: 0 }}
+            exit={{ opacity: 0, scale: 0.95, y: -4 }}
+            transition={{ duration: 0.2, ease: [0.16, 1, 0.3, 1] }}
+            style={{ left: itemCtxMenu.x, top: itemCtxMenu.y }}
+            dir={settings.lang === "fa" ? "rtl" : "ltr"}
+            role="menu"
+            onClick={(e) => e.stopPropagation()}
+            onContextMenu={(e) => e.preventDefault()}
+            className="liquid-glass-modal fixed z-[60] w-60 rounded-[20px] p-1.5 text-xs font-semibold text-glass-primary shadow-2xl"
+          >
+            {itemCtxMenu.kind === "site" && itemCtxMenu.node.url && (
+              <>
+                <div className="truncate px-3 py-1.5 text-[11px] font-bold text-glass-muted">
+                  {itemCtxMenu.node.title}
+                </div>
+                <div className="my-0.5 h-px bg-white/10" />
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    const url = itemCtxMenu.node.url!;
+                    setItemCtxMenu(null);
+                    openBookmarkUrl(url, true);
+                  }}
+                  className="flex min-h-9 w-full items-center gap-2.5 rounded-xl px-3 hover:bg-white/14 cursor-pointer"
+                >
+                  <ExternalLink className="h-3.5 w-3.5 text-sky-400" />
+                  <span>{loc.bookmarks.openInNewTab}</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    const { url, title } = itemCtxMenu.node;
+                    setItemCtxMenu(null);
+                    if (url) openInChromeSidePanel(url, title);
+                  }}
+                  className="flex min-h-9 w-full items-center gap-2.5 rounded-xl px-3 hover:bg-white/14 cursor-pointer"
+                >
+                  <PanelRight className="h-3.5 w-3.5 text-violet-400" />
+                  <span>{loc.bookmarks.openInSidePanel}</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    const { title, url, iconDataUrl } = itemCtxMenu.node;
+                    setItemCtxMenu(null);
+                    if (url) openWebWindow(title, url, iconDataUrl);
+                  }}
+                  className="flex min-h-9 w-full items-center gap-2.5 rounded-xl px-3 hover:bg-white/14 cursor-pointer"
+                >
+                  <AppWindow className="h-3.5 w-3.5 text-emerald-400" />
+                  <span>{loc.bookmarks.openInWindow}</span>
+                </button>
+
+                <div className="my-1 h-px bg-white/12" />
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    const node = itemCtxMenu.node;
+                    setItemCtxMenu(null);
+                    handleTogglePin(node);
+                  }}
+                  className="flex min-h-9 w-full items-center gap-2.5 rounded-xl px-3 hover:bg-white/14 cursor-pointer"
+                >
+                  <Pin className="h-3.5 w-3.5 text-amber-400" />
+                  <span>
+                    {itemCtxMenu.node.pinned
+                      ? loc.bookmarks.unpin
+                      : loc.bookmarks.pin}
+                  </span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    const node = itemCtxMenu.node;
+                    setItemCtxMenu(null);
+                    handleToggleDesktop(node);
+                  }}
+                  className="flex min-h-9 w-full items-center gap-2.5 rounded-xl px-3 hover:bg-white/14 cursor-pointer"
+                >
+                  <Monitor className="h-3.5 w-3.5 text-sky-400" />
+                  <span>
+                    {itemCtxMenu.node.onDesktop
+                      ? loc.bookmarks.removeFromDesktop
+                      : loc.bookmarks.addToDesktop}
+                  </span>
+                </button>
+
+                {!itemCtxMenu.node.isSystem && (
+                  <>
+                    <div className="my-1 h-px bg-white/12" />
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const node = itemCtxMenu.node;
+                        setItemCtxMenu(null);
+                        setEditingNode(node);
+                        setFolderParentOverride(undefined);
+                        setBmModalMode("edit-node");
+                        setBmModalOpen(true);
+                      }}
+                      className="flex min-h-9 w-full items-center gap-2.5 rounded-xl px-3 hover:bg-white/14 cursor-pointer"
+                    >
+                      <Pencil className="h-3.5 w-3.5 accent-text" />
+                      <span>{loc.bookmarks.edit}</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const node = itemCtxMenu.node;
+                        setItemCtxMenu(null);
+                        handleDeleteNode(node);
+                      }}
+                      className="flex min-h-9 w-full items-center gap-2.5 rounded-xl px-3 text-rose-400 hover:bg-rose-500/15 cursor-pointer"
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                      <span>{loc.bookmarks.delete}</span>
+                    </button>
+                  </>
+                )}
+              </>
+            )}
+
+            {itemCtxMenu.kind === "native" && (() => {
+              const appId = itemCtxMenu.appId;
+              const def = getNativeAppDef(appId);
+              const title = settings.lang === "fa" ? def.titleFa : def.titleEn;
+              const currentDockApps = settings.dock?.pinnedSystemApps || [];
+              const isInDock = currentDockApps.includes(appId);
+              const openWin = desktopWindows.find(
+                (w) => w.kind === "native" && w.nativeAppId === appId
+              );
+              const isOverlayOpen =
+                (appId === "devtools" && devToolsOpen) ||
+                (appId === "focus" && focusOpen);
+
+              return (
+                <>
+                  <div className="truncate px-3 py-1.5 text-[11px] font-bold text-glass-muted">
+                    {title}
+                  </div>
+                  <div className="my-0.5 h-px bg-white/10" />
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setItemCtxMenu(null);
+                      handleOpenNativeApp(appId);
+                    }}
+                    className="flex min-h-9 w-full items-center gap-2.5 rounded-xl px-3 hover:bg-white/14 cursor-pointer"
+                  >
+                    <AppWindow className="h-3.5 w-3.5 text-emerald-400" />
+                    <span>{loc.bookmarks.openAppWindow}</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setItemCtxMenu(null);
+                      const nextApps = isInDock
+                        ? currentDockApps.filter((id) => id !== appId)
+                        : [...currentDockApps, appId];
+                      updateSettings({
+                        dock: {
+                          ...(settings.dock || {
+                            iconSize: 44,
+                            magnification: true,
+                            magnificationScale: 1.5,
+                            showLabels: true,
+                            pinnedSystemApps: [],
+                          }),
+                          pinnedSystemApps: nextApps,
+                        },
+                      });
+                    }}
+                    className="flex min-h-9 w-full items-center gap-2.5 rounded-xl px-3 hover:bg-white/14 cursor-pointer"
+                  >
+                    <Pin className="h-3.5 w-3.5 text-amber-400" />
+                    <span>
+                      {isInDock
+                        ? loc.bookmarks.removeFromDock
+                        : loc.bookmarks.showInDock}
+                    </span>
+                  </button>
+
+                  {(openWin || isOverlayOpen) && (
+                    <>
+                      <div className="my-1 h-px bg-white/12" />
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setItemCtxMenu(null);
+                          if (openWin) {
+                            closeDesktopWindow(openWin.id);
+                          } else if (appId === "devtools") {
+                            setDevToolsOpen(false);
+                          } else if (appId === "focus") {
+                            setFocusOpen(false);
+                          }
+                        }}
+                        className="flex min-h-9 w-full items-center gap-2.5 rounded-xl px-3 text-rose-400 hover:bg-rose-500/15 cursor-pointer"
+                      >
+                        <X className="h-3.5 w-3.5" />
+                        <span>{loc.bookmarks.closeAppWindow}</span>
+                      </button>
+                    </>
+                  )}
+                </>
+              );
+            })()}
+
+            {itemCtxMenu.kind === "window" && (
+              <>
+                <div className="truncate px-3 py-1.5 text-[11px] font-bold text-glass-muted">
+                  {itemCtxMenu.win.title}
+                </div>
+                <div className="my-0.5 h-px bg-white/10" />
+
+                {itemCtxMenu.win.kind === "web" && itemCtxMenu.win.url && (
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const url = itemCtxMenu.win.url!;
+                        setItemCtxMenu(null);
+                        openBookmarkUrl(url, true);
+                      }}
+                      className="flex min-h-9 w-full items-center gap-2.5 rounded-xl px-3 hover:bg-white/14 cursor-pointer"
+                    >
+                      <ExternalLink className="h-3.5 w-3.5 text-sky-400" />
+                      <span>{loc.bookmarks.openInNewTab}</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const { url, title } = itemCtxMenu.win;
+                        setItemCtxMenu(null);
+                        if (url) openInChromeSidePanel(url, title);
+                      }}
+                      className="flex min-h-9 w-full items-center gap-2.5 rounded-xl px-3 hover:bg-white/14 cursor-pointer"
+                    >
+                      <PanelRight className="h-3.5 w-3.5 text-violet-400" />
+                      <span>{loc.bookmarks.openInSidePanel}</span>
+                    </button>
+
+                    <div className="my-1 h-px bg-white/12" />
+                  </>
+                )}
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    const winId = itemCtxMenu.win.id;
+                    setItemCtxMenu(null);
+                    closeDesktopWindow(winId);
+                  }}
+                  className="flex min-h-9 w-full items-center gap-2.5 rounded-xl px-3 text-rose-400 hover:bg-rose-500/15 cursor-pointer"
+                >
+                  <X className="h-3.5 w-3.5" />
+                  <span>{loc.bookmarks.closeAppWindow}</span>
+                </button>
+              </>
+            )}
           </motion.div>
         )}
       </AnimatePresence>
@@ -2225,6 +2627,9 @@ export function App() {
         onOpenNativeApp={handleOpenNativeApp}
         onFocusWindow={focusDesktopWindow}
         onCloseWindow={closeDesktopWindow}
+        onContextMenuBookmark={handleOpenItemCtxMenu}
+        onContextMenuNativeApp={handleOpenNativeCtxMenu}
+        onContextMenuWindow={handleOpenWindowCtxMenu}
       />
 
       {/* Triple Calendar Floating Modal (opens cleanly from Dock or Date Pill) */}

@@ -26,8 +26,33 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     return true;
   }
 
+  if (message?.type === "OPEN_IN_SIDE_PANEL" && message?.url) {
+    handleOpenInSidePanel({
+      url: String(message.url),
+      title: String(message.title || ""),
+      windowId: sender?.tab?.windowId,
+    })
+      .then(() => sendResponse({ ok: true }))
+      .catch((err) => sendResponse({ ok: false, error: String(err) }));
+    return true;
+  }
+
   return false;
 });
+
+async function handleOpenInSidePanel({ url, title, windowId }) {
+  const parsed = new URL(url);
+  if (parsed.protocol !== "https:" && parsed.protocol !== "http:") {
+    throw new Error("Unsupported protocol");
+  }
+  await chrome.storage.local.set({
+    tabos_sidepanel_url: url,
+    tabos_sidepanel_title: title || parsed.hostname,
+  });
+  if (chrome.sidePanel?.open && typeof windowId === "number") {
+    await chrome.sidePanel.open({ windowId });
+  }
+}
 
 /**
  * Opens an AI web app (Gemini, ChatGPT, Claude, Grok, DeepSeek, Copilot)

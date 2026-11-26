@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
+  AppWindow,
   ArrowLeft,
   ArrowRight,
   ChevronLeft,
@@ -11,6 +12,7 @@ import {
   Home,
   Monitor,
   MoreHorizontal,
+  PanelRight,
   Pencil,
   Pin,
   Plus,
@@ -43,6 +45,9 @@ interface BookmarkWorkspaceProps {
   onAddFolder: () => void;
   onRefreshAllIcons?: () => void;
   onOpenNativeApp?: (appId: NativeAppId) => void;
+  onOpenInSidePanel?: (url: string, title: string) => void;
+  onOpenInWindow?: (node: BookmarkNode) => void;
+  onContextMenuNode?: (e: React.MouseEvent, node: BookmarkNode) => void;
   onEditNode: (node: BookmarkNode) => void;
   onDeleteNode: (node: BookmarkNode) => void;
   onMoveNodeModal: (node: BookmarkNode) => void;
@@ -72,6 +77,9 @@ export function BookmarkWorkspace({
   onAddFolder,
   onRefreshAllIcons,
   onOpenNativeApp,
+  onOpenInSidePanel,
+  onOpenInWindow,
+  onContextMenuNode,
   onEditNode,
   onDeleteNode,
   onMoveNodeModal,
@@ -236,6 +244,53 @@ export function BookmarkWorkspace({
               <ExternalLink className="h-3.5 w-3.5 text-emerald-400" />
               {t.openAllInTabs}
             </DropdownMenu.Item>
+          )}
+
+          {node.type === "bookmark" && !node.nativeAppId && node.url && (
+            <>
+              <DropdownMenu.Item
+                onSelect={() => openBookmarkUrl(node.url!, true)}
+                className="flex min-h-9 items-center gap-2 rounded-xl px-3 py-1.5 outline-none hover:bg-white/12 cursor-pointer"
+              >
+                <ExternalLink className="h-3.5 w-3.5 text-sky-400" />
+                {t.openInNewTab}
+              </DropdownMenu.Item>
+
+              {onOpenInSidePanel && (
+                <DropdownMenu.Item
+                  onSelect={() => onOpenInSidePanel(node.url!, node.title)}
+                  className="flex min-h-9 items-center gap-2 rounded-xl px-3 py-1.5 outline-none hover:bg-white/12 cursor-pointer"
+                >
+                  <PanelRight className="h-3.5 w-3.5 text-violet-400" />
+                  {t.openInSidePanel}
+                </DropdownMenu.Item>
+              )}
+
+              {onOpenInWindow && (
+                <DropdownMenu.Item
+                  onSelect={() => onOpenInWindow(node)}
+                  className="flex min-h-9 items-center gap-2 rounded-xl px-3 py-1.5 outline-none hover:bg-white/12 cursor-pointer"
+                >
+                  <AppWindow className="h-3.5 w-3.5 text-emerald-400" />
+                  {t.openInWindow}
+                </DropdownMenu.Item>
+              )}
+
+              <DropdownMenu.Separator className="my-1 h-px bg-white/12" />
+            </>
+          )}
+
+          {node.nativeAppId && onOpenNativeApp && (
+            <>
+              <DropdownMenu.Item
+                onSelect={() => onOpenNativeApp(node.nativeAppId!)}
+                className="flex min-h-9 items-center gap-2 rounded-xl px-3 py-1.5 outline-none hover:bg-white/12 cursor-pointer"
+              >
+                <AppWindow className="h-3.5 w-3.5 text-emerald-400" />
+                {t.openAppWindow}
+              </DropdownMenu.Item>
+              <DropdownMenu.Separator className="my-1 h-px bg-white/12" />
+            </>
           )}
 
           {!node.isSystem && (
@@ -745,6 +800,7 @@ export function BookmarkWorkspace({
                   }
                 }}
                 onClick={(e) => handleOpenBookmark(e, node)}
+                onContextMenu={(e) => onContextMenuNode?.(e, node)}
                 className={cn(
                   "group relative flex flex-col items-center gap-2 select-none cursor-pointer transition-all",
                   isDragging && "opacity-40 scale-95"
@@ -895,6 +951,11 @@ export function BookmarkWorkspace({
                     ? onNavigateFolder(node.id)
                     : handleOpenBookmark(e, node)
                 }
+                onContextMenu={(e) => {
+                  if (node.type !== "folder") {
+                    onContextMenuNode?.(e, node);
+                  }
+                }}
                 className={cn(
                   "liquid-glass group relative flex items-center justify-between gap-3 rounded-[22px] p-3 select-none cursor-pointer transition-all hover:bg-white/15",
                   isDragging && "opacity-40 scale-95",

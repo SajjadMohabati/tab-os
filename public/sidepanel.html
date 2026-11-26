@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="en" class="dark">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>TabOS Side Panel</title>
+    <style>
+      * { box-sizing: border-box; margin: 0; padding: 0; }
+      html, body { height: 100%; width: 100%; overflow: hidden; background: #0b0f1a; color: #f8fafc; font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", sans-serif; }
+      .bar { height: 38px; display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 0 10px; border-bottom: 1px solid rgba(255,255,255,0.1); background: rgba(15,23,42,0.92); font-size: 12px; font-weight: 600; }
+      .title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+      .actions { display: flex; gap: 6px; flex-shrink: 0; }
+      button { border: 1px solid rgba(255,255,255,0.16); background: rgba(255,255,255,0.08); color: #e2e8f0; border-radius: 999px; padding: 4px 10px; font-size: 11px; font-weight: 600; cursor: pointer; }
+      button:hover { background: rgba(255,255,255,0.18); }
+      iframe { width: 100%; height: calc(100% - 38px); border: 0; background: #fff; }
+      .empty { display: flex; height: calc(100% - 38px); align-items: center; justify-content: center; color: #94a3b8; font-size: 13px; padding: 24px; text-align: center; }
+    </style>
+  </head>
+  <body>
+    <div class="bar">
+      <span class="title" id="sp-title">TabOS Side Panel</span>
+      <div class="actions">
+        <button id="sp-reload" type="button">↻</button>
+        <button id="sp-open" type="button">↗</button>
+      </div>
+    </div>
+    <iframe id="sp-frame" allow="clipboard-read; clipboard-write; fullscreen; microphone; camera"></iframe>
+    <div id="sp-empty" class="empty" style="display:none;">Right-click any bookmark in TabOS and choose "Open in Side Panel".</div>
+    <script src="sidepanel.js"></script>
+  </body>
+</html>
