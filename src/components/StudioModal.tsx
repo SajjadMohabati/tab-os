@@ -7,6 +7,7 @@ import {
   Globe,
   Image as ImageIcon,
   ImagePlus,
+  Layers,
   LayoutGrid,
   Link2,
   Moon,
@@ -23,15 +24,19 @@ import type {
   ClockFontId,
   ClockStyleId,
   DateBarStyle,
+  DockConfig,
   GlassPresetId,
   LayoutMode,
+  NativeAppId,
 } from "../types";
 import { ACCENT_PALETTE, BUILTIN_BACKGROUNDS, GLASS_PRESETS } from "../lib/db";
+import { NATIVE_APPS } from "../lib/systemFolders";
 import { getLocale } from "../lib/i18n";
 import { cn, formatDigits, normalizeUrl, uid } from "../lib/utils";
 import { ClockWidget } from "./ClockWidget";
+import { NativeAppIcon } from "./NativeAppIcon";
 
-export type StudioTab = "glass" | "clock" | "wallpapers" | "layout" | "data";
+export type StudioTab = "glass" | "clock" | "wallpapers" | "dock" | "layout" | "data";
 
 interface StudioModalProps {
   open: boolean;
@@ -177,11 +182,34 @@ export function StudioModal({
     setBgUrlInput("");
   };
 
+  const dockCfg: DockConfig = settings.dock || {
+    iconSize: 44,
+    magnification: true,
+    magnificationScale: 1.5,
+    showLabels: true,
+    pinnedSystemApps: ["devtools", "calendar", "history", "folder-tree", "focus"],
+  };
+
+  const updateDock = (partial: Partial<DockConfig>) => {
+    onUpdateSettings({
+      dock: { ...dockCfg, ...partial },
+    });
+  };
+
+  const toggleDockSystemApp = (appId: NativeAppId) => {
+    const exists = dockCfg.pinnedSystemApps.includes(appId);
+    const next = exists
+      ? dockCfg.pinnedSystemApps.filter((id) => id !== appId)
+      : [...dockCfg.pinnedSystemApps, appId];
+    updateDock({ pinnedSystemApps: next });
+  };
+
   const navItems: Array<{ id: StudioTab; label: string; icon: typeof Sparkles }> =
     [
       { id: "glass", label: t.tabGlass, icon: Sparkles },
       { id: "clock", label: t.tabClock, icon: Clock },
       { id: "wallpapers", label: t.tabWallpapers, icon: ImageIcon },
+      { id: "dock", label: t.tabDock, icon: Layers },
       { id: "layout", label: t.tabLayout, icon: LayoutGrid },
       { id: "data", label: t.tabData, icon: Database },
     ];
@@ -832,6 +860,119 @@ export function StudioModal({
                       num={settings.bgDim}
                       onChange={(v) => onUpdateSettings({ bgDim: v })}
                     />
+                  </div>
+                </div>
+              )}
+
+              {/* TAB: DOCK CUSTOMIZATION STUDIO */}
+              {tab === "dock" && (
+                <div className="flex flex-col gap-5">
+                  <div className="flex flex-col gap-4 rounded-2xl border border-white/12 bg-white/5 p-4">
+                    <div>
+                      <div className="mb-1.5 flex items-center justify-between text-xs font-bold text-glass-secondary">
+                        <span>{t.dockSizeLabel}</span>
+                        <span className="font-mono text-[11px] text-glass-muted">
+                          {dockCfg.iconSize}px
+                        </span>
+                      </div>
+                      <input
+                        type="range"
+                        min={36}
+                        max={60}
+                        step={2}
+                        value={dockCfg.iconSize}
+                        onChange={(e) =>
+                          updateDock({ iconSize: Number(e.target.value) })
+                        }
+                        className="h-1.5 w-full cursor-pointer accent-sky-400"
+                      />
+                    </div>
+
+                    <label className="flex min-h-10 items-center justify-between rounded-xl px-2 hover:bg-white/8 cursor-pointer">
+                      <span className="text-xs font-semibold text-glass-primary">
+                        {t.dockMagToggle}
+                      </span>
+                      <input
+                        type="checkbox"
+                        checked={dockCfg.magnification}
+                        onChange={(e) =>
+                          updateDock({ magnification: e.target.checked })
+                        }
+                        className="h-4 w-4 accent-sky-400"
+                      />
+                    </label>
+
+                    {dockCfg.magnification && (
+                      <div>
+                        <div className="mb-1.5 flex items-center justify-between text-xs font-bold text-glass-secondary">
+                          <span>{t.dockMagScale}</span>
+                          <span className="font-mono text-[11px] text-glass-muted">
+                            {dockCfg.magnificationScale.toFixed(1)}×
+                          </span>
+                        </div>
+                        <input
+                          type="range"
+                          min={1.1}
+                          max={1.8}
+                          step={0.1}
+                          value={dockCfg.magnificationScale}
+                          onChange={(e) =>
+                            updateDock({
+                              magnificationScale: Number(e.target.value),
+                            })
+                          }
+                          className="h-1.5 w-full cursor-pointer accent-sky-400"
+                        />
+                      </div>
+                    )}
+
+                    <label className="flex min-h-10 items-center justify-between rounded-xl px-2 hover:bg-white/8 cursor-pointer">
+                      <span className="text-xs font-semibold text-glass-primary">
+                        {t.dockShowLabels}
+                      </span>
+                      <input
+                        type="checkbox"
+                        checked={dockCfg.showLabels}
+                        onChange={(e) =>
+                          updateDock({ showLabels: e.target.checked })
+                        }
+                        className="h-4 w-4 accent-sky-400"
+                      />
+                    </label>
+                  </div>
+
+                  <div className="flex flex-col gap-2 rounded-2xl border border-white/12 bg-white/5 p-4">
+                    <div className="mb-1 text-xs font-bold text-glass-secondary">
+                      {t.dockSystemAppsTitle}
+                    </div>
+                    <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-2">
+                      {NATIVE_APPS.map((app) => {
+                        const checked = dockCfg.pinnedSystemApps.includes(app.id);
+                        return (
+                          <label
+                            key={app.id}
+                            className="flex min-h-11 items-center justify-between gap-2.5 rounded-xl bg-white/[0.04] px-3 py-2 transition-colors hover:bg-white/10 cursor-pointer"
+                          >
+                            <div className="flex min-w-0 items-center gap-2.5">
+                              <div className="h-7 w-7 shrink-0">
+                                <NativeAppIcon appId={app.id} />
+                              </div>
+                              <span className="truncate text-xs font-semibold text-glass-primary">
+                                {settings.lang === "fa"
+                                  ? app.titleFa
+                                  : app.titleEn}
+                              </span>
+                            </div>
+                            <input
+                              type="checkbox"
+                              checked={checked}
+                              onChange={() => toggleDockSystemApp(app.id)}
+                              className="h-4 w-4 shrink-0 accent-sky-400"
+                            />
+                          </label>
+                        );
+                      })}
+                    </div>
                   </div>
                 </div>
               )}

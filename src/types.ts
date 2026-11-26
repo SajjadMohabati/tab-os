@@ -84,6 +84,14 @@ export interface LiquidGlassConfig {
 
 export type LayoutMode = "zen" | "balanced" | "bookmarks-max";
 
+export interface DockConfig {
+  iconSize: number;
+  magnification: boolean;
+  magnificationScale: number;
+  showLabels: boolean;
+  pinnedSystemApps: NativeAppId[];
+}
+
 export interface LayoutConfig {
   mode: LayoutMode;
   showClock: boolean;
@@ -227,6 +235,7 @@ export interface AppSettings {
   customEngines: SearchEngineItem[];
   glass: LiquidGlassConfig;
   layout: LayoutConfig;
+  dock?: DockConfig;
   osMode?: "single" | "workspace";
   workspaces?: WorkspaceProfile[];
   activeWorkspaceId?: string | null;

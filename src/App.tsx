@@ -174,7 +174,7 @@ export function App() {
   const [importModalOpen, setImportModalOpen] = useState(false);
   const [studioModalOpen, setStudioModalOpen] = useState(false);
   const [studioTab, setStudioTab] = useState<
-    "glass" | "clock" | "wallpapers" | "layout" | "data" | undefined
+    "glass" | "clock" | "wallpapers" | "dock" | "layout" | "data" | undefined
   >(undefined);
   const [editDesktopMode, setEditDesktopMode] = useState(false);
 
@@ -1994,13 +1994,32 @@ export function App() {
          ========================================================= */}
       <DesktopDock
         lang={settings.lang}
+        dockConfig={
+          settings.dock || {
+            iconSize: 44,
+            magnification: true,
+            magnificationScale: 1.5,
+            showLabels: true,
+            pinnedSystemApps: [
+              "devtools",
+              "calendar",
+              "history",
+              "folder-tree",
+              "focus",
+            ],
+          }
+        }
         pinnedBookmarks={pinnedDockNodes}
         isOverviewOpen={isOverviewOpen}
-        calendarOpen={calendarOpen}
-        activityOpen={activityDrawerOpen}
-        treeOpen={treeDrawerOpen}
-        devToolsOpen={devToolsOpen}
-        focusOpen={focusOpen}
+        activeNativeApps={
+          new Set<NativeAppId>([
+            ...(devToolsOpen ? (["devtools"] as NativeAppId[]) : []),
+            ...(calendarOpen ? (["calendar"] as NativeAppId[]) : []),
+            ...(activityDrawerOpen ? (["history"] as NativeAppId[]) : []),
+            ...(treeDrawerOpen ? (["folder-tree"] as NativeAppId[]) : []),
+            ...(focusOpen ? (["focus"] as NativeAppId[]) : []),
+          ])
+        }
         onToggleOverview={() =>
           isOverviewOpen ? scrollToDesktop() : scrollToOverview()
         }
@@ -2011,14 +2030,7 @@ export function App() {
         onCommitPinnedOrder={handleCommitPinnedDockOrder}
         onPinToDock={handlePinToDockById}
         onUnpinFromDock={handleUnpinFromDockById}
-        onToggleDevTools={() => {
-          setDevInitialTool(undefined);
-          setDevToolsOpen((v) => !v);
-        }}
-        onToggleCalendar={() => setCalendarOpen((v) => !v)}
-        onToggleActivity={() => setActivityDrawerOpen((v) => !v)}
-        onToggleTree={() => setTreeDrawerOpen((v) => !v)}
-        onToggleFocus={() => setFocusOpen((v) => !v)}
+        onOpenNativeApp={handleOpenNativeApp}
       />
 
       {/* Triple Calendar Floating Modal (opens cleanly from Dock or Date Pill) */}

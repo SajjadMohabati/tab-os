@@ -205,6 +205,13 @@ export const DEFAULT_SETTINGS: AppSettings = {
     iconSize: "md",
     iconRadius: 0,
   },
+  dock: {
+    iconSize: 44,
+    magnification: true,
+    magnificationScale: 1.5,
+    showLabels: true,
+    pinnedSystemApps: ["devtools", "calendar", "history", "folder-tree", "focus"],
+  },
   osMode: "single",
   workspaces: [],
   activeWorkspaceId: null,
@@ -373,6 +380,7 @@ export function getFastCachedSettings(): AppSettings {
       clock: { ...DEFAULT_SETTINGS.clock, ...(parsed.clock || {}) },
       glass: { ...DEFAULT_SETTINGS.glass, ...(parsed.glass || {}) },
       layout: { ...DEFAULT_SETTINGS.layout, ...(parsed.layout || {}) },
+      dock: { ...DEFAULT_SETTINGS.dock!, ...(parsed.dock || {}) },
     };
   } catch {
     return DEFAULT_SETTINGS;
@@ -429,6 +437,10 @@ export async function loadAppState(): Promise<{
       layout: {
         ...DEFAULT_SETTINGS.layout,
         ...(savedSettings?.layout || {}),
+      },
+      dock: {
+        ...DEFAULT_SETTINGS.dock!,
+        ...(savedSettings?.dock || {}),
       },
     };
 

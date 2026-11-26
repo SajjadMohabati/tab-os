@@ -1,13 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import {
-  Calendar,
-  Code2,
-  Folder,
-  FolderTree,
-  History,
-  LayoutGrid,
-  Timer,
-} from "lucide-react";
+import { Folder, LayoutGrid } from "lucide-react";
 import {
   motion,
   useMotionValue,
@@ -15,7 +7,7 @@ import {
   useTransform,
   type MotionValue,
 } from "motion/react";
-import type { BookmarkNode } from "../types";
+import type { BookmarkNode, DockConfig, NativeAppId } from "../types";
 import { openBookmarkUrl } from "../lib/chromeBridge";
 import { getLocale } from "../lib/i18n";
 import {
@@ -23,37 +15,33 @@ import {
   getCachedIconBackdrop,
   type IconBackdropResult,
 } from "../lib/iconBackdrop";
+import { getNativeAppDef } from "../lib/systemFolders";
 import { cn } from "../lib/utils";
 import { BookmarkIcon } from "./BookmarkIcon";
+import { NativeAppIcon } from "./NativeAppIcon";
 
 interface DesktopDockProps {
   lang: "fa" | "en";
+  dockConfig: DockConfig;
   pinnedBookmarks: BookmarkNode[];
   isOverviewOpen: boolean;
-  calendarOpen: boolean;
-  activityOpen: boolean;
-  treeOpen: boolean;
-  devToolsOpen: boolean;
-  focusOpen: boolean;
+  activeNativeApps: Set<NativeAppId>;
   onToggleOverview: () => void;
   onOpenFolderShortcut: (folderId: string) => void;
   onCommitPinnedOrder: (orderedIds: string[]) => void;
   onPinToDock: (nodeId: string, beforeTargetId?: string) => void;
   onUnpinFromDock: (nodeId: string) => void;
-  onToggleDevTools: () => void;
-  onToggleCalendar: () => void;
-  onToggleActivity: () => void;
-  onToggleTree: () => void;
-  onToggleFocus: () => void;
+  onOpenNativeApp: (appId: NativeAppId) => void;
 }
 
-const BASE_SIZE = 44;
-const MAX_SIZE = 66;
 const WAVE_DISTANCE = 148;
 const SPRING_CONFIG = { mass: 0.24, stiffness: 170, damping: 19 };
 
 interface DockTileWrapperProps {
   mouseX: MotionValue<number>;
+  baseSize: number;
+  maxSize: number;
+  showLabel: boolean;
   label: string;
   active?: boolean;
   draggable?: boolean;
@@ -74,12 +62,11 @@ const LAYOUT_SPRING = {
   mass: 0.7,
 };
 
-/**
- * Single macOS Dock Tile with authentic 60fps Fisheye Magnification Wave
- * and spring `layout="position"` sliding so icons physically part & swap live!
- */
 function DockTile({
   mouseX,
+  baseSize,
+  maxSize,
+  showLabel,
   label,
   active,
   draggable,
@@ -103,7 +90,7 @@ function DockTile({
   const targetSize = useTransform(
     distance,
     [-WAVE_DISTANCE, 0, WAVE_DISTANCE],
-    [BASE_SIZE, MAX_SIZE, BASE_SIZE]
+    [baseSize, maxSize, baseSize]
   );
   const size = useSpring(targetSize, SPRING_CONFIG);
 
@@ -126,8 +113,7 @@ function DockTile({
           isDraggingSelf && "opacity-35 scale-90"
         )}
       >
-        {/* Crisp macOS Hover Label Pill */}
-        {!isDraggingSelf && (
+        {showLabel && !isDraggingSelf && (
           <span className="pointer-events-none absolute -top-9 left-1/2 z-50 hidden max-w-[200px] -translate-x-1/2 translate-y-1.5 truncate whitespace-nowrap rounded-lg border border-white/18 bg-slate-950/92 px-2.5 py-1 text-[11px] font-semibold text-white opacity-0 shadow-xl backdrop-blur-md transition-all duration-250 ease-out group-hover:translate-y-0 group-hover:opacity-100 sm:block">
             {label}
           </span>
@@ -254,23 +240,16 @@ function UniformDockBookmarkIcon({ node }: { node: BookmarkNode }) {
 
 export function DesktopDock({
   lang,
+  dockConfig,
   pinnedBookmarks,
   isOverviewOpen,
-  calendarOpen,
-  activityOpen,
-  treeOpen,
-  devToolsOpen,
-  focusOpen,
+  activeNativeApps,
   onToggleOverview,
   onOpenFolderShortcut,
   onCommitPinnedOrder,
   onPinToDock,
   onUnpinFromDock,
-  onToggleDevTools,
-  onToggleCalendar,
-  onToggleActivity,
-  onToggleTree,
-  onToggleFocus,
+  onOpenNativeApp,
 }: DesktopDockProps) {
   const t = getLocale(lang);
   const mouseX = useMotionValue(Infinity);
@@ -280,6 +259,13 @@ export function DesktopDock({
   const [draggedId, setDraggedId] = useState<string | null>(null);
   const [externalDragOver, setExternalDragOver] = useState(false);
   const [dragOutHint, setDragOutHint] = useState(false);
+
+  const baseSize = dockConfig.iconSize || 44;
+  const maxSize = dockConfig.magnification
+    ? Math.round(baseSize * (dockConfig.magnificationScale || 1.5))
+    : baseSize;
+  const showLabels = dockConfig.showLabels ?? true;
+  const dockHeight = baseSize + 22;
 
   // Keep livePinned synced with props when not actively dragging
   useEffect(() => {
@@ -305,56 +291,8 @@ export function DesktopDock({
     });
   };
 
-  // Cohesive first-party macOS App Icon tiles for core TabOS tools
-  const systemApps = [
-    {
-      id: "devtools",
-      icon: Code2,
-      label: t.dock.devTools,
-      active: devToolsOpen,
-      onClick: onToggleDevTools,
-      tileBg: "linear-gradient(180deg, #273043 0%, #0d111a 100%)",
-      iconColor: "#34d399",
-    },
-    {
-      id: "calendar",
-      icon: Calendar,
-      label: t.dock.calendar,
-      active: calendarOpen,
-      onClick: onToggleCalendar,
-      tileBg: "linear-gradient(180deg, #ffffff 0%, #e8eef6 100%)",
-      iconColor: "#ef4444",
-    },
-    {
-      id: "history",
-      icon: History,
-      label: t.dock.historyAndTabs,
-      active: activityOpen,
-      onClick: onToggleActivity,
-      tileBg: "linear-gradient(180deg, #0ea5e9 0%, #0369a1 100%)",
-      iconColor: "#ffffff",
-    },
-    {
-      id: "tree",
-      icon: FolderTree,
-      label: t.dock.folderTree,
-      active: treeOpen,
-      onClick: onToggleTree,
-      tileBg: "linear-gradient(180deg, #60a5fa 0%, #2563eb 100%)",
-      iconColor: "#ffffff",
-    },
-    {
-      id: "focus",
-      icon: Timer,
-      label: t.dock.focusTimer,
-      active: focusOpen,
-      onClick: onToggleFocus,
-      tileBg: "linear-gradient(180deg, #fb923c 0%, #e11d48 100%)",
-      iconColor: "#ffffff",
-    },
-  ];
-
   const pinnedIdSet = new Set(pinnedBookmarks.map((b) => b.id));
+  const systemApps = dockConfig.pinnedSystemApps || [];
 
   return (
     <motion.nav
@@ -363,7 +301,10 @@ export function DesktopDock({
       initial={{ opacity: 0, y: 24, scale: 0.96 }}
       animate={{ opacity: 1, y: 0, scale: 1 }}
       transition={{ duration: 0.52, ease: [0.16, 1, 0.3, 1] }}
-      onMouseMove={(e) => mouseX.set(e.clientX)}
+      style={{ height: dockHeight }}
+      onMouseMove={(e) => {
+        if (dockConfig.magnification) mouseX.set(e.clientX);
+      }}
       onMouseLeave={() => mouseX.set(Infinity)}
       onDragOver={(e) => {
         e.preventDefault();
@@ -391,14 +332,15 @@ export function DesktopDock({
         }
         setDraggedId(null);
       }}
-      className="fixed bottom-3 left-1/2 z-40 flex h-[66px] max-w-[calc(100vw-16px)] -translate-x-1/2 select-none items-end px-3 pt-2 pb-0.5"
+      className="fixed bottom-3 left-1/2 z-40 flex max-w-[calc(100vw-16px)] -translate-x-1/2 select-none items-end px-3 pt-2 pb-0.5"
     >
       {/* Glass Dock Shelf sits strictly BEHIND icons (z-0) so magnified tiles rise cleanly in front of the top rim! */}
       <div
         aria-hidden
         className={cn(
           "liquid-glass pointer-events-none absolute inset-0 z-0 rounded-[24px] transition-shadow duration-250",
-          externalDragOver && "ring-2 ring-sky-400/80 shadow-[0_0_28px_rgba(56,189,248,0.4)]"
+          externalDragOver &&
+            "ring-2 ring-sky-400/80 shadow-[0_0_28px_rgba(56,189,248,0.4)]"
         )}
       />
 
@@ -414,6 +356,9 @@ export function DesktopDock({
         {/* Launchpad / App Drawer Tile */}
         <DockTile
           mouseX={mouseX}
+          baseSize={baseSize}
+          maxSize={maxSize}
+          showLabel={showLabels}
           label={isOverviewOpen ? t.dock.backToDesktop : t.dock.showApps}
           active={isOverviewOpen}
           onClick={onToggleOverview}
@@ -436,6 +381,9 @@ export function DesktopDock({
               <DockTile
                 key={node.id}
                 mouseX={mouseX}
+                baseSize={baseSize}
+                maxSize={maxSize}
+                showLabel={showLabels}
                 label={node.title}
                 draggable
                 isDraggingSelf={draggedId === node.id}
@@ -500,31 +448,30 @@ export function DesktopDock({
           </>
         )}
 
-        <div className="mb-3.5 h-7 w-px shrink-0 bg-white/16" />
-
-        {/* Core OS System Tools (Uniform macOS App Tiles) */}
-        {systemApps.map((item) => {
-          const Icon = item.icon;
-          return (
-            <DockTile
-              key={item.id}
-              mouseX={mouseX}
-              label={item.label}
-              active={item.active}
-              onClick={item.onClick}
-            >
-              <div
-                style={{ background: item.tileBg }}
-                className="flex h-full w-full items-center justify-center"
-              >
-                <Icon
-                  style={{ color: item.iconColor }}
-                  className="h-[52%] w-[52%] drop-shadow-xs"
-                />
-              </div>
-            </DockTile>
-          );
-        })}
+        {/* User-Configurable Core TabOS System Tools */}
+        {systemApps.length > 0 && (
+          <>
+            <div className="mb-3.5 h-7 w-px shrink-0 bg-white/16" />
+            {systemApps.map((appId) => {
+              const def = getNativeAppDef(appId);
+              const label = lang === "fa" ? def.titleFa : def.titleEn;
+              return (
+                <DockTile
+                  key={appId}
+                  mouseX={mouseX}
+                  baseSize={baseSize}
+                  maxSize={maxSize}
+                  showLabel={showLabels}
+                  label={label}
+                  active={activeNativeApps.has(appId)}
+                  onClick={() => onOpenNativeApp(appId)}
+                >
+                  <NativeAppIcon appId={appId} className="rounded-none" />
+                </DockTile>
+              );
+            })}
+          </>
+        )}
       </div>
     </motion.nav>
   );
