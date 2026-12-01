@@ -173,82 +173,114 @@ body {
   mask-composite: exclude;
 }
 
-/* Interactive Apple Squircle Tile */
+/* Interactive Apple Squircle Tile (Zero per-tile backdrop-filter for 60-120fps with 100s of bookmarks!) */
 .liquid-squircle {
   position: relative;
-  background: rgba(var(--lg-surface-rgb), calc(var(--lg-surface-alpha) + 0.04));
-  backdrop-filter: blur(var(--lg-blur)) saturate(var(--lg-sat)) brightness(1.08);
-  -webkit-backdrop-filter: blur(var(--lg-blur)) saturate(var(--lg-sat))
-    brightness(1.08);
+  background: rgba(var(--lg-surface-rgb), calc(var(--lg-surface-alpha) + 0.14));
+  border: 1px solid rgba(255, 255, 255, 0.18);
   box-shadow:
-    0 12px 30px -10px rgba(0, 0, 0, 0.36),
-    inset 0 1.5px 1px rgba(255, 255, 255, calc(var(--lg-glow) * 0.8)),
-    inset 0 -1px 1px rgba(255, 255, 255, calc(var(--lg-glow) * 0.16));
+    0 8px 20px -8px rgba(0, 0, 0, 0.34),
+    inset 0 1px 0.5px rgba(255, 255, 255, calc(var(--lg-glow) * 0.55));
   transition:
-    transform 0.34s cubic-bezier(0.16, 1, 0.3, 1),
-    box-shadow 0.34s ease,
-    background-color 0.28s ease;
-}
-
-.liquid-squircle::after {
-  content: "";
-  position: absolute;
-  inset: 0;
-  border-radius: inherit;
-  padding: 1px;
-  pointer-events: none;
-  background: linear-gradient(
-    140deg,
-    rgba(255, 255, 255, calc(var(--lg-glow) * 0.95)) 0%,
-    rgba(255, 255, 255, calc(var(--lg-glow) * 0.2)) 42%,
-    rgba(255, 255, 255, 0.05) 70%,
-    rgba(255, 255, 255, calc(var(--lg-glow) * 0.5)) 100%
-  );
-  -webkit-mask:
-    linear-gradient(#fff 0 0) content-box,
-    linear-gradient(#fff 0 0);
-  -webkit-mask-composite: xor;
-  mask-composite: exclude;
+    transform 0.24s cubic-bezier(0.16, 1, 0.3, 1),
+    box-shadow 0.24s ease,
+    background-color 0.2s ease,
+    border-color 0.2s ease;
 }
 
 .liquid-squircle:hover {
-  transform: translateY(-4px) scale(1.04);
+  transform: translateY(-3px) scale(1.04);
+  border-color: rgba(255, 255, 255, 0.34);
   box-shadow:
-    0 20px 42px -12px rgba(0, 0, 0, 0.48),
-    0 0 28px -6px color-mix(in srgb, var(--lg-accent) 48%, transparent),
-    inset 0 1.5px 1.5px rgba(255, 255, 255, 0.88);
+    0 14px 28px -10px rgba(0, 0, 0, 0.45),
+    inset 0 1px 1px rgba(255, 255, 255, 0.72);
 }
 
 .liquid-squircle:active {
   transform: translateY(-1px) scale(0.95);
-  transition-duration: 0.1s;
+  transition-duration: 0.08s;
 }
 
-/* Subtle diagonal glass glint on hover (clipped cleanly to squircle radius) */
-.liquid-squircle::before {
-  content: "";
-  position: absolute;
-  inset: 0;
-  border-radius: inherit;
-  pointer-events: none;
-  background: linear-gradient(
-    120deg,
-    transparent 20%,
-    rgba(255, 255, 255, 0.24) 48%,
-    transparent 76%
-  );
-  background-size: 240% 240%;
-  background-position: 100% 100%;
-  opacity: 0;
-  transition:
-    background-position 0.65s cubic-bezier(0.22, 1, 0.36, 1),
-    opacity 0.3s ease;
-  z-index: 1;
+/* Native CSS Virtualization for Bookmark Grids (skips off-screen layout & paint) */
+.bookmark-tile-perf {
+  content-visibility: auto;
+  contain-intrinsic-size: 108px 124px;
 }
 
-.liquid-squircle:hover::before {
-  background-position: 0% 0%;
-  opacity: 1;
+/* =========================================================
+   ADAPTIVE HARDWARE PERFORMANCE TIERS (Windows / Linux / Low-End / High-End)
+   ========================================================= */
+
+/* BALANCED TIER (Normal Windows/Linux laptops, integrated GPUs) */
+html[data-perf="balanced"] .liquid-glass {
+  backdrop-filter: blur(12px) saturate(150%);
+  -webkit-backdrop-filter: blur(12px) saturate(150%);
+  box-shadow:
+    0 14px 32px -12px rgba(0, 0, 0, 0.42),
+    inset 0 1px 0.5px rgba(255, 255, 255, 0.28);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+}
+
+html[data-perf="balanced"] .liquid-glass::before,
+html[data-perf="balanced"] .liquid-glass::after {
+  display: none;
+}
+
+html[data-perf="balanced"] .liquid-glass-modal {
+  backdrop-filter: blur(14px) saturate(140%);
+  -webkit-backdrop-filter: blur(14px) saturate(140%);
+  border: 1px solid rgba(255, 255, 255, 0.18);
+}
+
+html[data-perf="balanced"] .liquid-glass-modal::after {
+  display: none;
+}
+
+/* ECO TIER (Weak CPUs, <=4GB RAM, Software WebGL / VMs — Maximum Speed, Zero GPU Blur Passes) */
+html[data-perf="eco"] .liquid-glass {
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+  background: rgba(248, 250, 255, 0.88);
+  border: 1px solid rgba(15, 23, 42, 0.12);
+  box-shadow: 0 8px 20px -10px rgba(0, 0, 0, 0.25);
+}
+
+html.dark[data-perf="eco"] .liquid-glass {
+  background: rgba(14, 19, 34, 0.88);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+}
+
+html[data-perf="eco"] .liquid-glass::before,
+html[data-perf="eco"] .liquid-glass::after,
+html[data-perf="eco"] .liquid-glass-modal::after {
+  display: none;
+}
+
+html[data-perf="eco"] .liquid-glass-modal {
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+  background: rgba(248, 250, 255, 0.96);
+  border: 1px solid rgba(15, 23, 42, 0.14);
+  box-shadow: 0 16px 40px -12px rgba(0, 0, 0, 0.45);
+}
+
+html.dark[data-perf="eco"] .liquid-glass-modal {
+  background: rgba(12, 16, 28, 0.96);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+}
+
+html[data-perf="eco"] .liquid-squircle {
+  background: rgba(255, 255, 255, 0.78);
+  box-shadow: 0 4px 12px -6px rgba(0, 0, 0, 0.22);
+}
+
+html.dark[data-perf="eco"] .liquid-squircle {
+  background: rgba(20, 26, 44, 0.78);
+}
+
+html[data-perf="eco"] .liquid-squircle:hover {
+  transform: translateY(-2px);
+  box-shadow: 0 8px 18px -8px rgba(0, 0, 0, 0.35);
 }
 
 .liquid-pill {

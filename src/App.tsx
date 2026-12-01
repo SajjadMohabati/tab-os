@@ -84,6 +84,7 @@ import {
   ungroupCurrentTab,
 } from "./lib/workspaceBridge";
 import { fetchHighestQualityIcon } from "./lib/hdIconEngine";
+import { resolvePerfTier } from "./lib/perfTier";
 import {
   checkForTabOsUpdate,
   getCachedUpdateInfo,
@@ -293,6 +294,15 @@ export function App() {
   const wheelCooldownRef = useRef<number>(0);
 
   const loc = getLocale(settings.lang);
+  const perfTier = useMemo(
+    () => resolvePerfTier(settings.perfMode),
+    [settings.perfMode]
+  );
+
+  // Apply hardware-adaptive performance tier attribute to <html>
+  useEffect(() => {
+    document.documentElement.dataset.perf = perfTier;
+  }, [perfTier]);
 
   const showToast = useCallback((msg: string) => {
     setToastMessage(msg);
@@ -514,7 +524,7 @@ export function App() {
     });
   }, []);
 
-  // Background HD Icon Downloader Queue (O(1) single-node IndexedDB upserts)
+  // Batched Background HD Icon Downloader Queue (zero per-icon re-render storm & single batched IndexedDB write!)
   const triggerHdIconBatch = useCallback(
     async (bookmarksToFetch: BookmarkNode[], force = false) => {
       const pending = bookmarksToFetch.filter(
@@ -527,22 +537,55 @@ export function App() {
       if (pending.length === 0) return;
 
       pending.forEach((b) => queuedHdRef.current.add(b.id));
-      const concurrency = 6;
+      const concurrency =
+        perfTier === "eco" ? 2 : perfTier === "balanced" ? 3 : 5;
       let index = 0;
+      const batchUpdates: Record<string, string> = {};
+      let flushTimer: number | undefined;
+
+      const flushBatch = () => {
+        const keys = Object.keys(batchUpdates);
+        if (keys.length === 0) return;
+        const snapshot = { ...batchUpdates };
+        for (const k of keys) delete batchUpdates[k];
+        setNodeMeta((prev) => {
+          const next = { ...prev };
+          for (const [id, dataUrl] of Object.entries(snapshot)) {
+            next[id] = { ...(next[id] || {}), iconDataUrl: dataUrl };
+          }
+          nodeMetaRef.current = next;
+          saveNodeMeta(next).catch(() => {});
+          return next;
+        });
+      };
+
+      const scheduleFlush = () => {
+        if (flushTimer === undefined) {
+          flushTimer = window.setTimeout(() => {
+            flushTimer = undefined;
+            flushBatch();
+          }, 800);
+        }
+      };
 
       const worker = async () => {
         while (index < pending.length) {
           const item = pending[index++];
           if (!item?.url) continue;
-          setRefreshingIds((prev) => ({ ...prev, [item.id]: true }));
+          if (force) {
+            setRefreshingIds((prev) => ({ ...prev, [item.id]: true }));
+          }
           const res = await fetchHighestQualityIcon(item.url);
-          setRefreshingIds((prev) => {
-            const copy = { ...prev };
-            delete copy[item.id];
-            return copy;
-          });
+          if (force) {
+            setRefreshingIds((prev) => {
+              const copy = { ...prev };
+              delete copy[item.id];
+              return copy;
+            });
+          }
           if (res.iconDataUrl) {
-            patchNodeMeta(item.id, { iconDataUrl: res.iconDataUrl });
+            batchUpdates[item.id] = res.iconDataUrl;
+            scheduleFlush();
             if (!hasChromeBookmarksApi() && !item.isSystem) {
               putSingleNode({ ...item, iconDataUrl: res.iconDataUrl }).catch(
                 () => {}
@@ -557,8 +600,10 @@ export function App() {
           worker()
         )
       );
+      if (flushTimer !== undefined) window.clearTimeout(flushTimer);
+      flushBatch();
     },
-    []
+    [perfTier]
   );
 
   // Force re-download HD icons for ALL bookmarks at once
@@ -595,20 +640,23 @@ export function App() {
     return () => window.clearTimeout(id);
   }, [showScrollHint, drawerOpen]);
 
-  // Defer bulk HD icon downloads: on idle Desktop, ONLY fetch missing icons for Dock & Desktop shortcuts!
-  // Full Chrome bookmark tree icons load lazily only when the user actually opens the App Drawer.
+  // Defer bulk HD icon downloads:
+  // - On idle Desktop: ONLY fetch missing icons for Dock & Desktop shortcuts!
+  // - On "eco" tier: keep using Chrome's instant zero-RAM native /_favicon/ for App Drawer items.
+  // - On "balanced"/"ultra": fetch missing icons lazily when App Drawer opens (batched).
   useEffect(() => {
     if (!hydrated) return;
+    const allowDrawerBatch = drawerOpen && perfTier !== "eco";
     const missing = nodes.filter(
       (n) =>
         n.type === "bookmark" &&
         !n.iconDataUrl &&
-        (drawerOpen || n.pinned || n.onDesktop)
+        (allowDrawerBatch || n.pinned || n.onDesktop)
     );
     if (missing.length > 0) {
       triggerHdIconBatch(missing);
     }
-  }, [hydrated, nodes, drawerOpen, triggerHdIconBatch]);
+  }, [hydrated, nodes, drawerOpen, perfTier, triggerHdIconBatch]);
 
   // Multi-Window Desktop OS Helpers
   const focusDesktopWindow = useCallback((winId: string) => {
@@ -1616,12 +1664,11 @@ export function App() {
     settings.lang,
   ]);
 
-  // Smooth GNOME Overview blur & dimming driven by drawerOpen
+  // Smooth GNOME Overview dimming driven by drawerOpen (zero full-screen blur animation overhead!)
   const isOverviewOpen = drawerOpen;
-  const dynamicBlurPx = Math.round(settings.bgBlur + (drawerOpen ? 28 : 0));
   const dynamicDimAlpha = Math.min(
-    0.7,
-    (settings.bgDim + (drawerOpen ? 38 : 0)) / 100
+    0.76,
+    (settings.bgDim + (drawerOpen ? 52 : 0)) / 100
   );
 
   const handleDesktopWheel = (e: React.WheelEvent<HTMLDivElement>) => {
@@ -1682,21 +1729,25 @@ export function App() {
     >
 
       {/* =========================================================
-          FIXED LIVE LIQUID SILK WALLPAPER (Blurs smoothly when App Drawer opens!)
+          FIXED LIVE LIQUID SILK WALLPAPER (Hardware-adaptive + pauses when Drawer opens!)
          ========================================================= */}
       <div className="pointer-events-none fixed inset-0 -z-20 overflow-hidden">
         <div
           style={{
-            filter: dynamicBlurPx > 0 ? `blur(${dynamicBlurPx}px)` : undefined,
-            transform: `scale(${drawerOpen ? 1.05 : 1})`,
-            willChange: "filter, transform",
+            filter:
+              settings.bgBlur > 0 && perfTier !== "eco"
+                ? `blur(${settings.bgBlur}px)`
+                : undefined,
+            transform: drawerOpen && perfTier === "ultra" ? "scale(1.03)" : "scale(1)",
           }}
-          className="h-full w-full transition-all duration-700 ease-[cubic-bezier(0.16,1,0.3,1)]"
+          className="h-full w-full transition-transform duration-500 ease-[cubic-bezier(0.16,1,0.3,1)]"
         >
           {activeBackground.kind === "live" ? (
             <LiveDevWallpaper
               theme={settings.theme}
               accentColor={settings.glass.accentColor}
+              perfTier={perfTier}
+              paused={drawerOpen}
             />
           ) : activeBackground.kind === "mesh" ? (
             <div

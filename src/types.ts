@@ -84,6 +84,7 @@ export interface LiquidGlassConfig {
 }
 
 export type LayoutMode = "zen" | "balanced" | "bookmarks-max";
+export type PerfMode = "auto" | "eco" | "balanced" | "ultra";
 
 export interface DockConfig {
   iconSize: number;
@@ -258,6 +259,7 @@ export interface AppSettings {
   workspaces?: WorkspaceProfile[];
   activeWorkspaceId?: string | null;
   desktopLocked?: boolean;
+  perfMode?: PerfMode;
 }
 
 export interface BrowserHistoryItem {

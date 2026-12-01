@@ -993,6 +993,35 @@ export function StudioModal({
                 <div className="flex flex-col gap-5">
                   <div>
                     <div className="mb-2 text-xs font-bold text-glass-secondary">
+                      {t.perfModeLabel}
+                    </div>
+                    <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+                      {(
+                        [
+                          { id: "auto", label: t.perfAuto },
+                          { id: "eco", label: t.perfEco },
+                          { id: "balanced", label: t.perfBalanced },
+                          { id: "ultra", label: t.perfUltra },
+                        ] as const
+                      ).map((pm) => (
+                        <button
+                          key={pm.id}
+                          type="button"
+                          onClick={() => onUpdateSettings({ perfMode: pm.id })}
+                          className={cn(
+                            "liquid-pill min-h-10 rounded-xl px-2.5 text-[11px] font-bold cursor-pointer",
+                            (settings.perfMode || "auto") === pm.id &&
+                              "bg-white/22 ring-2 ring-white text-glass-primary"
+                          )}
+                        >
+                          {pm.label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  <div>
+                    <div className="mb-2 text-xs font-bold text-glass-secondary">
                       {t.layoutModeLabel}
                     </div>
                     <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">

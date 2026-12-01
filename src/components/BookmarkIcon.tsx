@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { memo, useEffect, useMemo, useState } from "react";
 import {
   Cloud,
   Code2,
@@ -48,7 +48,25 @@ interface BookmarkIconProps {
   className?: string;
 }
 
-export function BookmarkIcon({
+function getChromeNativeFaviconUrl(url?: string): string | null {
+  if (!url) return null;
+  try {
+    const ext = (
+      globalThis as unknown as {
+        chrome?: { runtime?: { id?: string; getURL?: (p: string) => string } };
+      }
+    ).chrome;
+    if (!ext?.runtime?.id || !ext.runtime.getURL) return null;
+    const u = new URL(ext.runtime.getURL("/_favicon/"));
+    u.searchParams.set("pageUrl", url);
+    u.searchParams.set("size", "64");
+    return u.toString();
+  } catch {
+    return null;
+  }
+}
+
+export const BookmarkIcon = memo(function BookmarkIcon({
   title,
   url,
   iconDataUrl,
@@ -58,9 +76,14 @@ export function BookmarkIcon({
 }: BookmarkIconProps) {
   const [imgFailed, setImgFailed] = useState(false);
 
+  const resolvedSrc = useMemo(
+    () => iconDataUrl || getChromeNativeFaviconUrl(url) || undefined,
+    [iconDataUrl, url]
+  );
+
   useEffect(() => {
     setImgFailed(false);
-  }, [iconDataUrl]);
+  }, [resolvedSrc]);
 
   const sizeClasses = {
     xs: "h-5 w-5",
@@ -81,7 +104,7 @@ export function BookmarkIcon({
 
   // Use downloaded HD icon if available — show in its natural unclipped shape by default
   // (user can dial in corner radius 0%..50% anytime in Settings → Layout)
-  const showImage = Boolean(iconDataUrl) && !imgFailed;
+  const showImage = Boolean(resolvedSrc) && !imgFailed;
 
   if (showImage) {
     return (
@@ -94,12 +117,13 @@ export function BookmarkIcon({
         )}
       >
         <img
-          src={iconDataUrl}
+          src={resolvedSrc}
           alt={title}
           loading="lazy"
+          decoding="async"
           onError={() => setImgFailed(true)}
           style={{ borderRadius: "var(--icon-radius, 0%)" }}
-          className="h-full w-full object-contain drop-shadow-[0_2px_6px_rgba(0,0,0,0.35)]"
+          className="h-full w-full object-contain"
         />
       </div>
     );
@@ -124,4 +148,4 @@ export function BookmarkIcon({
       <IconComp className={cn("relative z-10 drop-shadow-md", glyphSize)} />
     </div>
   );
-}
+});

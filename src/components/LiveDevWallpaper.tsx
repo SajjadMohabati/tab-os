@@ -1,23 +1,29 @@
 import { memo, useEffect, useRef } from "react";
+import type { PerfTier } from "../lib/perfTier";
 
 interface LiveDevWallpaperProps {
   theme: "dark" | "light";
   accentColor: string;
+  perfTier?: PerfTier;
+  paused?: boolean;
 }
 
 /**
- * Ultra-Lightweight Apple Tahoe / macOS Liquid Silk Live Wallpaper.
- * - Renders at 0.5x internal resolution (4x less GPU fill-rate & framebuffer RAM!)
- *   with smooth CSS upscaling since aurora silk waves are soft optical gradients.
- * - Throttled to ~24fps (42ms) for silky motion at <1% idle CPU.
- * - Fully halts requestAnimationFrame when tab is hidden (0% background CPU).
+ * Hardware-Adaptive Apple Tahoe / macOS Liquid Silk Live Wallpaper.
+ * - "eco": Pure zero-CPU CSS aurora mesh (0% GPU/CPU, no canvas framebuffer).
+ * - "balanced": 0.35x scale @ ~15fps (ultra-light for normal Windows/Linux laptops).
+ * - "ultra": 0.5x scale @ ~24fps (silky smooth on strong GPUs / Apple Silicon).
+ * - Immediately halts requestAnimationFrame when tab is hidden OR paused (App Drawer open).
  */
 export const LiveDevWallpaper = memo(function LiveDevWallpaper({
   theme,
+  perfTier = "balanced",
+  paused = false,
 }: LiveDevWallpaperProps) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
 
   useEffect(() => {
+    if (perfTier === "eco") return;
     const canvas = canvasRef.current;
     if (!canvas) return;
     const ctx = canvas.getContext("2d", { alpha: false });
@@ -27,8 +33,8 @@ export const LiveDevWallpaper = memo(function LiveDevWallpaper({
       "(prefers-reduced-motion: reduce)"
     ).matches;
 
-    const SCALE = 0.5;
-    const FRAME_MS = 42; // ~24fps silky ambient aurora
+    const SCALE = perfTier === "ultra" ? 0.5 : 0.35;
+    const FRAME_MS = perfTier === "ultra" ? 42 : 66; // 24fps on ultra, 15fps on balanced
     let width = (canvas.width = Math.max(320, Math.round(window.innerWidth * SCALE)));
     let height = (canvas.height = Math.max(200, Math.round(window.innerHeight * SCALE)));
     let mouseX = 0.5;
@@ -61,7 +67,7 @@ export const LiveDevWallpaper = memo(function LiveDevWallpaper({
     let rafId = 0;
     let lastFrameTime = 0;
     let t = 0;
-    let running = !document.hidden;
+    let running = !document.hidden && !paused;
 
     const drawRibbon = (
       yBase: number,
@@ -266,7 +272,7 @@ export const LiveDevWallpaper = memo(function LiveDevWallpaper({
     };
 
     const onVisibilityChange = () => {
-      if (document.hidden) {
+      if (document.hidden || paused) {
         running = false;
         if (rafId) {
           cancelAnimationFrame(rafId);
@@ -294,7 +300,23 @@ export const LiveDevWallpaper = memo(function LiveDevWallpaper({
       window.removeEventListener("resize", onResize);
       window.removeEventListener("pointermove", onPointerMove);
     };
-  }, [theme]);
+  }, [theme, perfTier, paused]);
+
+  // Zero-CPU Static Aurora Mesh for Eco / Low-End / Software GPU systems
+  if (perfTier === "eco") {
+    return (
+      <div
+        aria-hidden="true"
+        style={{
+          background:
+            theme === "dark"
+              ? "radial-gradient(65% 55% at 18% 20%, rgba(56, 189, 248, 0.24) 0%, transparent 60%), radial-gradient(60% 55% at 84% 25%, rgba(168, 85, 247, 0.24) 0%, transparent 60%), radial-gradient(60% 50% at 50% 85%, rgba(16, 185, 129, 0.18) 0%, transparent 62%), linear-gradient(155deg, #05091a 0%, #0b1128 50%, #120c29 100%)"
+              : "radial-gradient(65% 55% at 20% 22%, rgba(96, 165, 250, 0.35) 0%, transparent 60%), radial-gradient(60% 55% at 82% 28%, rgba(192, 132, 252, 0.32) 0%, transparent 60%), linear-gradient(155deg, #dbeafe 0%, #ede9fe 50%, #fce7f3 100%)",
+        }}
+        className="h-full w-full"
+      />
+    );
+  }
 
   return (
     <canvas

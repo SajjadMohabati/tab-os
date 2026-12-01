@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { memo, useEffect, useMemo, useRef, useState } from "react";
 import {
   AppWindow,
   ArrowLeft,
@@ -23,7 +23,6 @@ import {
   X,
 } from "lucide-react";
 import { DropdownMenu } from "radix-ui";
-import { motion } from "motion/react";
 import type { BookmarkNode, LayoutConfig, NativeAppId } from "../types";
 import { openBookmarkUrl, openMultipleUrls } from "../lib/chromeBridge";
 import { getLocale } from "../lib/i18n";
@@ -63,7 +62,7 @@ interface BookmarkWorkspaceProps {
   onDropIntoFolder: (draggedId: string, folderId: string | null) => void;
 }
 
-export function BookmarkWorkspace({
+export const BookmarkWorkspace = memo(function BookmarkWorkspace({
   nodes,
   currentFolderId,
   searchQuery,
@@ -590,11 +589,8 @@ export function BookmarkWorkspace({
         /* =========================================================
            APPLE SQUIRCLE LAUNCHPAD GRID (Airy, Luminous, True D&D)
            ========================================================= */
-        <motion.div
+        <div
           key={`sq_${currentFolderId ?? "root"}_${isSearching ? "s" : "n"}`}
-          initial={{ opacity: 0, y: 10 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ duration: 0.24, ease: [0.22, 1, 0.36, 1] }}
           className={cn(
             "grid gap-x-3 gap-y-5 pt-2",
             layout.iconSize === "sm"
@@ -604,7 +600,7 @@ export function BookmarkWorkspace({
                 : "grid-cols-3 sm:grid-cols-4 md:grid-cols-5 lg:grid-cols-6"
           )}
         >
-          {visibleItems.map((node, idx) => {
+          {visibleItems.map((node) => {
             const isDragging = draggingId === node.id;
             const isDrop = dropIndicator?.targetId === node.id;
             const dropMode = isDrop ? dropIndicator?.mode : null;
@@ -615,17 +611,7 @@ export function BookmarkWorkspace({
               const preview = children.slice(0, 4);
 
               return (
-                <motion.div
-                  key={node.id}
-                  layout="position"
-                  initial={{ opacity: 0, scale: 0.88, y: 10 }}
-                  animate={{ opacity: 1, scale: 1, y: 0 }}
-                  transition={{
-                    duration: 0.26,
-                    delay: Math.min(idx * 0.025, 0.22),
-                    ease: [0.22, 1, 0.36, 1],
-                  }}
-                >
+                <div key={node.id} className="bookmark-tile-perf">
                 <div
                   draggable
                   onDragStart={(e) => handleDragStart(e, node.id)}
@@ -751,30 +737,20 @@ export function BookmarkWorkspace({
                     {dropMode === "inside" ? t.dropInsideHint : node.title}
                   </span>
 
-                  {/* Full-Title Floating Liquid Glass Tooltip on Hover */}
-                  <div className="pointer-events-none absolute -top-2 left-1/2 z-30 w-max max-w-[260px] -translate-x-1/2 -translate-y-full rounded-2xl border border-white/20 bg-slate-950/92 px-3 py-1.5 text-center text-xs font-bold text-white opacity-0 shadow-2xl backdrop-blur-xl transition-all duration-150 group-hover:opacity-100">
+                  {/* Full-Title Floating Tooltip on Hover (zero per-tile backdrop-blur!) */}
+                  <div className="pointer-events-none absolute -top-2 left-1/2 z-30 hidden w-max max-w-[260px] -translate-x-1/2 -translate-y-full rounded-2xl border border-white/18 bg-slate-950/95 px-3 py-1.5 text-center text-xs font-bold text-white shadow-xl group-hover:block">
                     <div dir="auto" className="break-words leading-snug">
                       {node.title}
                     </div>
                   </div>
                 </div>
-                </motion.div>
+                </div>
               );
             }
 
             // Bookmark Squircle Tile
             return (
-              <motion.div
-                key={node.id}
-                layout="position"
-                initial={{ opacity: 0, scale: 0.88, y: 10 }}
-                animate={{ opacity: 1, scale: 1, y: 0 }}
-                transition={{
-                  duration: 0.26,
-                  delay: Math.min(idx * 0.025, 0.22),
-                  ease: [0.22, 1, 0.36, 1],
-                }}
-              >
+              <div key={node.id} className="bookmark-tile-perf">
               <div
                 draggable
                 onDragStart={(e) => handleDragStart(e, node.id)}
@@ -863,8 +839,8 @@ export function BookmarkWorkspace({
                   {node.title}
                 </span>
 
-                {/* Full-Title + Domain Floating Liquid Glass Tooltip on Hover */}
-                <div className="pointer-events-none absolute -top-2 left-1/2 z-30 w-max max-w-[280px] -translate-x-1/2 -translate-y-full rounded-2xl border border-white/20 bg-slate-950/92 px-3 py-2 text-center opacity-0 shadow-2xl backdrop-blur-xl transition-all duration-150 group-hover:opacity-100">
+                {/* Full-Title + Domain Floating Tooltip on Hover (zero per-tile backdrop-blur!) */}
+                <div className="pointer-events-none absolute -top-2 left-1/2 z-30 hidden w-max max-w-[280px] -translate-x-1/2 -translate-y-full rounded-2xl border border-white/18 bg-slate-950/95 px-3 py-2 text-center shadow-xl group-hover:block">
                   <div
                     dir="auto"
                     className="break-words text-xs font-bold leading-snug text-white"
@@ -881,7 +857,7 @@ export function BookmarkWorkspace({
                   )}
                 </div>
               </div>
-              </motion.div>
+              </div>
             );
           })}
 
@@ -905,7 +881,7 @@ export function BookmarkWorkspace({
               </span>
             </button>
           )}
-        </motion.div>
+        </div>
       ) : (
         /* =========================================================
            COMPACT CARD MODE (For users with 100s of links)
@@ -1021,4 +997,4 @@ export function BookmarkWorkspace({
       )}
     </div>
   );
-}
+});
