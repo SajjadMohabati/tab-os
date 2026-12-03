@@ -4,7 +4,7 @@
   "short_name": "TabOS",
   "version": "3.1.0",
   "author": "Sajjad Mohabati",
-  "homepage_url": "https://github.com/SajjadMohabati/tab-os-releases",
+  "homepage_url": "https://github.com/SajjadMohabati/tab-os",
   "minimum_chrome_version": "116",
   "description": "TabOS — Liquid Glass Desktop OS for Chrome New Tab with Dock, Widgets, Multi-Window & DevTools. Created by Sajjad Mohabati.",
   "chrome_url_overrides": {

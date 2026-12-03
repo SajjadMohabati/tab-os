@@ -15,10 +15,10 @@ TabOS only makes external network requests when you explicitly use an online fea
 - **Search & AI Queries:** Navigating to the search engine or AI assistant you choose.
 - **High-Resolution Site Icons:** Fetching website favicons for your bookmarks.
 - **Speed Test Tool (On-Demand):** Only when you click "Start Test", measuring latency/throughput against Cloudflare's public speed test endpoints (`speed.cloudflare.com`).
-- **Release Update Check:** Periodically checking public release metadata on GitHub (`api.github.com/repos/SajjadMohabati/tab-os-releases/releases/latest`) to notify you when a newer version of TabOS is available.
+- **Release Update Check:** Periodically checking public release metadata on GitHub (`api.github.com/repos/SajjadMohabati/tab-os/releases/latest`) to notify you when a newer version of TabOS is available.
 
 ## 3. Contact
-For questions or support regarding TabOS, please open an issue on [SajjadMohabati/tab-os-releases](https://github.com/SajjadMohabati/tab-os-releases).
+For questions or support regarding TabOS, please open an issue on [SajjadMohabati/tab-os](https://github.com/SajjadMohabati/tab-os).
 
 ---
 *TabOS — Created by Sajjad Mohabati*

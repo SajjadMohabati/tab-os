@@ -10,10 +10,9 @@ export interface TabOsReleaseInfo {
 }
 
 /**
- * Public Releases-Only Distribution Repo (Closed-Source Binary Releases ONLY).
- * The source code repository stays 100% private.
+ * Official Open-Source GitHub Repository for TabOS Releases.
  */
-export const GITHUB_RELEASES_REPO = "SajjadMohabati/tab-os-releases";
+export const GITHUB_RELEASES_REPO = "SajjadMohabati/tab-os";
 const CACHE_KEY = "tabos_update_cache_v1";
 const CACHE_TTL_MS = 6 * 60 * 60 * 1000; // 6 hours
 

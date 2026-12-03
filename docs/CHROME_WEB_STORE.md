@@ -15,7 +15,7 @@ This creates `release/tab-os-v3.0.0.zip` containing **only** compiled `dist/` fi
   `TabOS — Liquid Glass Desktop OS for Chrome New Tab with Dock, Widgets, Multi-Window & DevTools. Created by Sajjad Mohabati.`
 - **Category:** Productivity
 - **Privacy Policy URL:**
-  `https://github.com/SajjadMohabati/tab-os-releases/blob/main/PRIVACY_POLICY.md`
+  `https://github.com/SajjadMohabati/tab-os/blob/main/PRIVACY_POLICY.md`
 
 ## 3. Permission Justifications (Copy-Paste into Chrome Web Store Privacy Tab)
 - **`bookmarks`**: Two-way live sync with the user's Chrome bookmarks and folders inside the TabOS App Drawer and Dock.
