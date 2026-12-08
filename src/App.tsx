@@ -3021,6 +3021,7 @@ export function App() {
             onAddCustomBackground={handleAddCustomBg}
             onDeleteCustomBackground={handleDeleteCustomBg}
             onExportJsonBackup={handleExportJsonBackup}
+            onUpdateInfoChange={setUpdateInfo}
           />
         )}
 

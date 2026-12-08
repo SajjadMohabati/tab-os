@@ -55,6 +55,7 @@ interface StudioModalProps {
   onAddCustomBackground: (bg: BackgroundItem) => void;
   onDeleteCustomBackground: (id: string) => void;
   onExportJsonBackup: () => void;
+  onUpdateInfoChange?: (info: TabOsReleaseInfo | null) => void;
 }
 
 export function StudioModal({
@@ -67,6 +68,7 @@ export function StudioModal({
   onAddCustomBackground,
   onDeleteCustomBackground,
   onExportJsonBackup,
+  onUpdateInfoChange,
 }: StudioModalProps) {
   const loc = getLocale(settings.lang);
   const t = loc.studio;
@@ -1281,6 +1283,7 @@ export function StudioModal({
                             setCheckingUpdate(true);
                             const res = await checkForTabOsUpdate(true);
                             setUpdateInfo(res);
+                            onUpdateInfoChange?.(res);
                             setCheckingUpdate(false);
                           }}
                           className="liquid-pill inline-flex min-h-8 items-center gap-1.5 rounded-full px-3 text-[11px] font-bold text-glass-primary disabled:opacity-50 cursor-pointer"
