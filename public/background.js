@@ -37,8 +37,38 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     return true;
   }
 
+  if (message?.type === "FETCH_SEARCH_SUGGESTIONS" && typeof message?.query === "string") {
+    fetchGoogleSuggestions(message.query, message.lang === "fa" ? "fa" : "en")
+      .then((suggestions) => sendResponse({ ok: true, suggestions }))
+      .catch(() => sendResponse({ ok: false, suggestions: [] }));
+    return true;
+  }
+
   return false;
 });
+
+async function fetchGoogleSuggestions(query, lang) {
+  const q = String(query || "").trim();
+  if (!q) return [];
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), 2500);
+  try {
+    const url = `https://suggestqueries.google.com/complete/search?client=firefox&hl=${encodeURIComponent(lang)}&q=${encodeURIComponent(q)}`;
+    const res = await fetch(url, { signal: ctrl.signal, cache: "no-store" });
+    if (!res.ok) return [];
+    const data = await res.json();
+    if (Array.isArray(data) && Array.isArray(data[1])) {
+      return data[1]
+        .filter((s) => typeof s === "string" && s.trim().length > 0)
+        .slice(0, 6);
+    }
+    return [];
+  } catch {
+    return [];
+  } finally {
+    clearTimeout(timer);
+  }
+}
 
 async function handleOpenInSidePanel({ url, title, windowId }) {
   const parsed = new URL(url);

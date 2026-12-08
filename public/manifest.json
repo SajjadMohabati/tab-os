@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "TabOS",
   "short_name": "TabOS",
-  "version": "3.2.0",
+  "version": "3.2.1",
   "author": "Sajjad Mohabati",
   "homepage_url": "https://github.com/SajjadMohabati/tab-os",
   "minimum_chrome_version": "116",

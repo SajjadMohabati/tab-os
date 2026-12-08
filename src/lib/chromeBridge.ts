@@ -1213,3 +1213,44 @@ export function subscribeChromeBookmarks(onChange: () => void): () => void {
     c.bookmarks.onChildrenReordered?.removeListener(onChange);
   };
 }
+
+/**
+ * Fetches live Google Autocomplete search suggestions via background.js (CORS-free).
+ * Returns clean UTF-8 suggestion strings for both Persian and English queries.
+ */
+export async function fetchLiveSearchSuggestions(
+  query: string,
+  lang: "fa" | "en"
+): Promise<string[]> {
+  const q = query.trim();
+  if (!q) return [];
+  const c = getChromeApi();
+
+  if (c?.runtime?.id && c.runtime.sendMessage) {
+    try {
+      const resp = await new Promise<{
+        ok?: boolean;
+        suggestions?: string[];
+      } | null>((resolve) => {
+        const timer = window.setTimeout(() => resolve(null), 2600);
+        c.runtime.sendMessage(
+          { type: "FETCH_SEARCH_SUGGESTIONS", query: q, lang },
+          (r: { ok?: boolean; suggestions?: string[] } | undefined) => {
+            window.clearTimeout(timer);
+            if (c.runtime?.lastError) {
+              resolve(null);
+              return;
+            }
+            resolve(r || null);
+          }
+        );
+      });
+      if (resp?.ok && Array.isArray(resp.suggestions)) {
+        return resp.suggestions;
+      }
+    } catch {
+      // fall through
+    }
+  }
+  return [];
+}

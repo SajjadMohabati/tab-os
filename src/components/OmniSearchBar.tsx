@@ -3,7 +3,6 @@ import {
   Check,
   ChevronDown,
   Globe,
-  History,
   Plus,
   Search,
   Sparkles,
@@ -20,6 +19,7 @@ import type {
 import {
   deleteHistoryUrl,
   fetchHistorySuggestions,
+  fetchLiveSearchSuggestions,
   launchAiPrompt,
   openBookmarkUrl,
 } from "../lib/chromeBridge";
@@ -28,7 +28,7 @@ import {
   BUILTIN_SEARCH_ENGINES,
   buildSearchUrl,
 } from "../lib/searchEngines";
-import { cn, formatRelativeTime, normalizeUrl, uid } from "../lib/utils";
+import { cn, extractDomain, normalizeUrl, uid } from "../lib/utils";
 import { getChromeNativeFaviconUrl } from "./BookmarkIcon";
 import { EngineLogo } from "./EngineLogo";
 
@@ -51,15 +51,28 @@ interface OmniSearchBarProps {
   onDeleteCustomEngine: (id: string) => void;
 }
 
-/** Chrome omnibox style inline match highlight */
-function HighlightedText({ text, query }: { text: string; query: string }) {
+/** Chrome Omnibox style suggestion text: bolds the autocomplete tail when prefix matches */
+function SuggestionText({ text, query }: { text: string; query: string }) {
   const q = query.trim();
-  const at = q ? text.toLowerCase().indexOf(q.toLowerCase()) : -1;
+  if (!q) return <>{text}</>;
+  const lowerText = text.toLowerCase();
+  const lowerQ = q.toLowerCase();
+  if (lowerText.startsWith(lowerQ) && text.length > q.length) {
+    return (
+      <>
+        <span className="font-normal">{text.slice(0, q.length)}</span>
+        <strong className="font-bold text-glass-primary">
+          {text.slice(q.length)}
+        </strong>
+      </>
+    );
+  }
+  const at = lowerText.indexOf(lowerQ);
   if (at < 0) return <>{text}</>;
   return (
     <>
       {text.slice(0, at)}
-      <strong className="font-extrabold accent-text">
+      <strong className="font-bold text-glass-primary">
         {text.slice(at, at + q.length)}
       </strong>
       {text.slice(at + q.length)}
@@ -67,10 +80,9 @@ function HighlightedText({ text, query }: { text: string; query: string }) {
   );
 }
 
-/** Clean, Chrome-like display URL: no protocol, no trailing slash */
-function prettyUrl(url: string): string {
-  return url.replace(/^https?:\/\//i, "").replace(/\/$/, "");
-}
+type UnifiedSuggestion =
+  | { kind: "google"; id: string; text: string }
+  | { kind: "history"; id: string; item: BrowserHistoryItem };
 
 export function OmniSearchBar({
   lang,
@@ -95,10 +107,11 @@ export function OmniSearchBar({
   const [customName, setCustomName] = useState("");
   const [customUrl, setCustomUrl] = useState("");
   const [historyItems, setHistoryItems] = useState<BrowserHistoryItem[]>([]);
+  const [googleSuggestions, setGoogleSuggestions] = useState<string[]>([]);
   const [suggestOpen, setSuggestOpen] = useState(false);
-  /** 0 = the typed query row, 1..n = history rows, -1 = nothing highlighted */
   const [activeIdx, setActiveIdx] = useState(-1);
   const [openUpward, setOpenUpward] = useState(false);
+  const [maxMenuHeight, setMaxMenuHeight] = useState(248);
   const inputRef = useRef<HTMLInputElement>(null);
   const wrapRef = useRef<HTMLDivElement>(null);
   const pillRef = useRef<HTMLDivElement>(null);
@@ -133,16 +146,47 @@ export function OmniSearchBar({
   const activeEngine = isAiMode ? defaultAiEngine : defaultSearchEngine;
   const oppositeEngine = isAiMode ? defaultSearchEngine : defaultAiEngine;
 
-  // Chrome-style history suggestions only make sense for real web searches.
+  // Live Google autocomplete + compact local history (only for Web Search mode)
   const canSuggest = !isAiMode;
   const trimmedQuery = query.trim();
-  // Rows: the typed query (only when there is text) comes first, then history.
-  const hasQueryRow = Boolean(trimmedQuery);
-  const rowOffset = hasQueryRow ? 1 : 0;
-  const totalRows = rowOffset + historyItems.length;
 
-  const runEngine = (engine: SearchEngineItem, newTab = false) => {
-    const q = trimmedQuery;
+  const unifiedRows = useMemo<UnifiedSuggestion[]>(() => {
+    const rows: UnifiedSuggestion[] = [];
+    if (trimmedQuery) {
+      const seen = new Set<string>();
+      // Up to 4 real Google autocomplete suggestions first (just like Chrome Omnibox)
+      for (const s of googleSuggestions) {
+        const clean = s.trim();
+        const key = clean.toLowerCase();
+        if (!clean || seen.has(key)) continue;
+        seen.add(key);
+        rows.push({ kind: "google", id: `g_${key}`, text: clean });
+        if (rows.length >= 4) break;
+      }
+      // Up to 2 compact matching history entries underneath
+      let histCount = 0;
+      for (const item of historyItems) {
+        if (histCount >= 2) break;
+        rows.push({ kind: "history", id: `h_${item.id}_${item.url}`, item });
+        histCount++;
+      }
+    } else {
+      // Empty focus: up to 4 clean recent history rows
+      for (const item of historyItems.slice(0, 4)) {
+        rows.push({ kind: "history", id: `h_${item.id}_${item.url}`, item });
+      }
+    }
+    return rows;
+  }, [trimmedQuery, googleSuggestions, historyItems]);
+
+  const totalRows = unifiedRows.length;
+
+  const runEngine = (
+    engine: SearchEngineItem,
+    newTab = false,
+    overrideQuery?: string
+  ) => {
+    const q = (overrideQuery ?? trimmedQuery).trim();
     if (!q) return;
     const url = buildSearchUrl(engine.urlTemplate, q);
     if (!url) return;
@@ -164,46 +208,73 @@ export function OmniSearchBar({
     setActiveIdx(-1);
   };
 
-  // Debounced live history lookup (Chrome omnibox behaviour)
+  // Debounced live Google Autocomplete + Chrome History lookup
   useEffect(() => {
     if (!canSuggest) {
       setHistoryItems([]);
+      setGoogleSuggestions([]);
       return;
     }
     let cancelled = false;
     const timer = window.setTimeout(() => {
-      fetchHistorySuggestions(trimmedQuery, 6).then((items) => {
-        if (!cancelled) setHistoryItems(items);
-      });
-    }, 80);
+      fetchHistorySuggestions(trimmedQuery, trimmedQuery ? 3 : 4).then(
+        (items) => {
+          if (!cancelled) setHistoryItems(items);
+        }
+      );
+      if (trimmedQuery) {
+        fetchLiveSearchSuggestions(trimmedQuery, lang).then((list) => {
+          if (!cancelled) setGoogleSuggestions(list);
+        });
+      } else {
+        setGoogleSuggestions([]);
+      }
+    }, 100);
     return () => {
       cancelled = true;
       window.clearTimeout(timer);
     };
-  }, [trimmedQuery, canSuggest]);
+  }, [trimmedQuery, canSuggest, lang]);
 
-  // Close the suggestion sheet on any outside interaction
+  // Measure available vertical space so dropdown opens DOWNWARD & NEVER collides with Bottom Dock!
+  const measureDropdownBounds = () => {
+    const rect = pillRef.current?.getBoundingClientRect();
+    if (!rect) return;
+    const dockReserve = 86;
+    const topBarReserve = 56;
+    const spaceBelow = Math.floor(window.innerHeight - rect.bottom - dockReserve);
+    const spaceAbove = Math.floor(rect.top - topBarReserve);
+
+    // Prefer opening downward unless very little space remains below (< 120px)
+    const shouldFlipUp = spaceBelow < 120 && spaceAbove > spaceBelow;
+    setOpenUpward(shouldFlipUp);
+    const available = shouldFlipUp ? spaceAbove : spaceBelow;
+    setMaxMenuHeight(Math.max(112, Math.min(252, available)));
+  };
+
+  // Close on outside click & keep maxHeight adapted on window resize
   useEffect(() => {
     if (!suggestOpen) return;
     const onPointerDown = (e: MouseEvent) => {
       if (!wrapRef.current?.contains(e.target as Node)) closeSuggestions();
     };
+    const onResize = () => measureDropdownBounds();
     document.addEventListener("mousedown", onPointerDown);
-    return () => document.removeEventListener("mousedown", onPointerDown);
+    window.addEventListener("resize", onResize, { passive: true });
+    return () => {
+      document.removeEventListener("mousedown", onPointerDown);
+      window.removeEventListener("resize", onResize);
+    };
   }, [suggestOpen]);
 
   const openSuggestions = () => {
     if (!canSuggest) return;
-    const rect = pillRef.current?.getBoundingClientRect();
-    if (rect) {
-      const below = window.innerHeight - rect.bottom;
-      setOpenUpward(below < 340 && rect.top > below);
-    }
+    measureDropdownBounds();
     setSuggestOpen(true);
   };
 
   const suggestionsVisible =
-    suggestOpen && canSuggest && !pickerOpen && (hasQueryRow || historyItems.length > 0);
+    suggestOpen && canSuggest && !pickerOpen && unifiedRows.length > 0;
 
   // Enter -> current mode's default engine (or the highlighted history row)
   const handleSubmit = (e: React.FormEvent) => {
@@ -246,13 +317,14 @@ export function OmniSearchBar({
     }
     if (e.key === "Enter" && suggestionsVisible && activeIdx >= 0) {
       e.preventDefault();
-      if (hasQueryRow && activeIdx === 0) {
-        runEngine(activeEngine, e.metaKey || e.ctrlKey);
+      const row = unifiedRows[activeIdx];
+      if (!row) return;
+      if (row.kind === "google") {
+        runEngine(activeEngine, e.metaKey || e.ctrlKey, row.text);
         closeSuggestions();
-        return;
+      } else {
+        runHistoryItem(row.item, e.metaKey || e.ctrlKey);
       }
-      const item = historyItems[activeIdx - rowOffset];
-      if (item) runHistoryItem(item, e.metaKey || e.ctrlKey);
     }
   };
 
@@ -321,14 +393,6 @@ export function OmniSearchBar({
               name: activeEngine.name,
               other: oppositeEngine.name,
             });
-
-  const rowClass = (active: boolean) =>
-    cn(
-      "flex w-full items-center gap-2.5 rounded-2xl px-2 py-1.5 text-start outline-none transition-colors duration-100 cursor-pointer",
-      active
-        ? "bg-black/8 dark:bg-white/12"
-        : "hover:bg-black/6 dark:hover:bg-white/8"
-    );
 
   return (
     <div className="flex w-full max-w-2xl flex-col items-center gap-2.5">
@@ -662,137 +726,126 @@ export function OmniSearchBar({
           </div>
         </form>
 
-        {/* ===== Chrome Omnibox Style Suggestion Sheet (Query + History) ===== */}
+        {/* ===== Ultra-Clean Chrome Omnibox Suggestion Dropdown (Live Google + History) ===== */}
         {suggestionsVisible && (
           <motion.div
-            initial={{ opacity: 0, y: openUpward ? 6 : -6, scale: 0.985 }}
-            animate={{ opacity: 1, y: 0, scale: 1 }}
-            transition={{ duration: 0.18, ease: [0.16, 1, 0.3, 1] }}
+            initial={{ opacity: 0, y: openUpward ? 4 : -4 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{ duration: 0.14, ease: [0.16, 1, 0.3, 1] }}
             dir={lang === "fa" ? "rtl" : "ltr"}
             style={{
               transformOrigin: openUpward ? "bottom center" : "top center",
             }}
             className={cn(
-              "liquid-glass-modal absolute inset-x-0 z-50 overflow-hidden rounded-[24px] p-1.5",
-              openUpward ? "bottom-[calc(100%+10px)]" : "top-[calc(100%+10px)]"
+              "absolute inset-x-0 z-50 overflow-hidden rounded-[20px] border border-black/10 bg-white/96 p-1.5 shadow-[0_18px_48px_-12px_rgba(0,0,0,0.45)] backdrop-blur-2xl dark:border-white/14 dark:bg-[#121726]/96",
+              openUpward ? "bottom-[calc(100%+8px)]" : "top-[calc(100%+8px)]"
             )}
             role="listbox"
             aria-label={t.search.suggestionsTitle}
           >
-            {/* Primary Query Row — exactly like Chrome's first row */}
-            {hasQueryRow && (
-              <div
-                role="option"
-                aria-selected={activeIdx === 0}
-                onMouseEnter={() => setActiveIdx(0)}
-                onClick={() => {
-                  runEngine(activeEngine);
-                  closeSuggestions();
-                }}
-                className={rowClass(activeIdx === 0)}
-              >
-                <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-black/8 dark:bg-white/10">
-                  <Search className="h-3.5 w-3.5 accent-text" />
-                </span>
-                <span className="min-w-0 flex-1 truncate text-sm font-semibold text-glass-primary">
-                  {trimmedQuery}
-                </span>
-                <span className="shrink-0 rounded-full bg-black/6 px-2 py-0.5 text-[10px] font-bold text-glass-muted dark:bg-white/10">
-                  {activeEngine.name}
-                </span>
-              </div>
-            )}
+            <div
+              style={{ maxHeight: maxMenuHeight }}
+              className="glass-scroll flex flex-col gap-0.5 overflow-y-auto"
+            >
+              {unifiedRows.map((row, idx) => {
+                const isActive = activeIdx === idx;
+                if (row.kind === "google") {
+                  return (
+                    <div
+                      key={row.id}
+                      role="option"
+                      aria-selected={isActive}
+                      onMouseEnter={() => setActiveIdx(idx)}
+                      onClick={(e) => {
+                        runEngine(
+                          activeEngine,
+                          e.metaKey || e.ctrlKey,
+                          row.text
+                        );
+                        closeSuggestions();
+                      }}
+                      className={cn(
+                        "flex min-h-9 w-full items-center gap-2.5 rounded-xl px-3 py-1.5 text-start text-[13px] transition-colors duration-100 cursor-pointer",
+                        isActive
+                          ? "bg-black/8 text-glass-primary dark:bg-white/12"
+                          : "text-glass-secondary hover:bg-black/6 dark:hover:bg-white/8"
+                      )}
+                    >
+                      <Search className="h-3.5 w-3.5 shrink-0 text-glass-muted" />
+                      <span dir="auto" className="min-w-0 flex-1 truncate">
+                        <SuggestionText text={row.text} query={trimmedQuery} />
+                      </span>
+                    </div>
+                  );
+                }
 
-            {/* History Section */}
-            {historyItems.length > 0 && (
-              <>
-                <div className="mt-1 flex items-center gap-1.5 px-2 pb-0.5 pt-1">
-                  <History className="h-3 w-3 text-glass-muted" />
-                  <span className="text-[10px] font-bold uppercase tracking-wider text-glass-muted">
-                    {t.search.historyTitle}
-                  </span>
-                  <span className="text-[10px] font-semibold opacity-60">
-                    {historyItems.length}
-                  </span>
-                </div>
+                const { item } = row;
+                const favicon = getChromeNativeFaviconUrl(item.url);
+                const domain = extractDomain(item.url);
 
-                <div className="glass-scroll max-h-[286px] overflow-y-auto">
-                  {historyItems.map((item, idx) => {
-                    const favicon = getChromeNativeFaviconUrl(item.url);
-                    const isActive = activeIdx === idx + rowOffset;
-                    return (
-                      <div
-                        key={`${item.id}_${item.url}`}
-                        role="option"
-                        aria-selected={isActive}
-                        onMouseEnter={() => setActiveIdx(idx + rowOffset)}
-                        onClick={(e) =>
-                          runHistoryItem(item, e.metaKey || e.ctrlKey)
-                        }
-                        className={cn(rowClass(isActive), "group/sug")}
-                      >
-                        <span className="flex h-8 w-8 shrink-0 items-center justify-center overflow-hidden rounded-full bg-white/85 shadow-[inset_0_0_0_1px_rgba(0,0,0,0.06)] dark:bg-white/12">
-                          {favicon ? (
-                            <img
-                              src={favicon}
-                              alt=""
-                              loading="lazy"
-                              decoding="async"
-                              className="h-4 w-4 object-contain"
-                            />
-                          ) : (
-                            <Globe className="h-3.5 w-3.5 text-glass-muted" />
-                          )}
-                        </span>
+                return (
+                  <div
+                    key={row.id}
+                    role="option"
+                    aria-selected={isActive}
+                    onMouseEnter={() => setActiveIdx(idx)}
+                    onClick={(e) =>
+                      runHistoryItem(item, e.metaKey || e.ctrlKey)
+                    }
+                    className={cn(
+                      "group/sug flex min-h-9 w-full items-center gap-2.5 rounded-xl px-3 py-1.5 text-start text-[13px] transition-colors duration-100 cursor-pointer",
+                      isActive
+                        ? "bg-black/8 text-glass-primary dark:bg-white/12"
+                        : "text-glass-secondary hover:bg-black/6 dark:hover:bg-white/8"
+                    )}
+                  >
+                    <span className="flex h-4 w-4 shrink-0 items-center justify-center overflow-hidden rounded-sm">
+                      {favicon ? (
+                        <img
+                          src={favicon}
+                          alt=""
+                          loading="lazy"
+                          decoding="async"
+                          className="h-4 w-4 object-contain"
+                        />
+                      ) : (
+                        <Globe className="h-3.5 w-3.5 text-glass-muted" />
+                      )}
+                    </span>
 
-                        <span className="flex min-w-0 flex-1 flex-col leading-tight">
-                          <span className="truncate text-[13px] font-semibold text-glass-secondary">
-                            <HighlightedText
-                              text={item.title}
-                              query={trimmedQuery}
-                            />
-                          </span>
-                          <span
-                            dir="ltr"
-                            className="truncate text-[10.5px] font-medium text-glass-muted"
-                          >
-                            {prettyUrl(item.url)}
-                          </span>
-                        </span>
-
-                        <span className="hidden shrink-0 text-[10px] font-semibold text-glass-muted sm:inline">
-                          {formatRelativeTime(item.lastVisitTime, lang)}
-                        </span>
-
-                        <button
-                          type="button"
-                          title={t.search.removeHistory}
-                          aria-label={t.search.removeHistory}
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            deleteHistoryUrl(item.url);
-                            setHistoryItems((prev) =>
-                              prev.filter((h) => h.url !== item.url)
-                            );
-                            setActiveIdx(-1);
-                          }}
-                          className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-glass-muted opacity-0 transition-opacity hover:bg-rose-500/20 hover:text-rose-400 group-hover/sug:opacity-100 cursor-pointer"
+                    <div className="flex min-w-0 flex-1 items-baseline gap-1.5 truncate">
+                      <span dir="auto" className="truncate font-medium">
+                        <SuggestionText text={item.title} query={trimmedQuery} />
+                      </span>
+                      {domain && (
+                        <span
+                          dir="ltr"
+                          className="hidden shrink-0 text-[11px] font-normal text-glass-muted sm:inline"
                         >
-                          <X className="h-3 w-3" />
-                        </button>
-                      </div>
-                    );
-                  })}
-                </div>
-              </>
-            )}
+                          — {domain}
+                        </span>
+                      )}
+                    </div>
 
-            {/* Keyboard footer */}
-            <div className="mt-1 flex items-center justify-between gap-2 border-t border-black/6 px-2 pt-1.5 pb-0.5 text-[10px] font-semibold text-glass-muted dark:border-white/8">
-              <span>{t.search.suggestNavHint}</span>
-              <span className="hidden sm:inline">
-                {t.search.openNewTabHint}
-              </span>
+                    <button
+                      type="button"
+                      title={t.search.removeHistory}
+                      aria-label={t.search.removeHistory}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        deleteHistoryUrl(item.url);
+                        setHistoryItems((prev) =>
+                          prev.filter((h) => h.url !== item.url)
+                        );
+                        setActiveIdx(-1);
+                      }}
+                      className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-glass-muted opacity-0 transition-opacity hover:bg-rose-500/20 hover:text-rose-400 group-hover/sug:opacity-100 cursor-pointer"
+                    >
+                      <X className="h-3 w-3" />
+                    </button>
+                  </div>
+                );
+              })}
             </div>
           </motion.div>
         )}
