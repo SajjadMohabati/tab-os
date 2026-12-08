@@ -28,7 +28,7 @@ export function getInstalledVersion(): string {
   } catch {
     // non-extension preview
   }
-  return "3.1.0";
+  return "3.2.0";
 }
 
 function parseSemver(v: string): [number, number, number] {
