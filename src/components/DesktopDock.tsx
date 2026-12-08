@@ -279,8 +279,38 @@ export const DesktopDock = memo(function DesktopDock({
   const [draggedId, setDraggedId] = useState<string | null>(null);
   const [externalDragOver, setExternalDragOver] = useState(false);
   const [dragOutHint, setDragOutHint] = useState(false);
+  const [viewportW, setViewportW] = useState(() => window.innerWidth);
 
-  const baseSize = dockConfig.iconSize || 44;
+  useEffect(() => {
+    const onResize = () => setViewportW(window.innerWidth);
+    window.addEventListener("resize", onResize);
+    return () => window.removeEventListener("resize", onResize);
+  }, []);
+
+  const systemApps = dockConfig.pinnedSystemApps || [];
+  const windowTray = openWindows.filter(
+    (w) =>
+      w.kind === "web" ||
+      (w.nativeAppId && !systemApps.includes(w.nativeAppId))
+  );
+
+  // Shrink tiles so every pinned item stays inside the glass shelf instead of
+  // overflowing it (where it ends up off-screen or stacked behind others).
+  const tileCount = 1 + livePinned.length + systemApps.length + windowTray.length;
+  const separatorCount =
+    (livePinned.length > 0 ? 1 : 0) +
+    (systemApps.length > 0 ? 1 : 0) +
+    (windowTray.length > 0 ? 1 : 0);
+  const FLEX_GAP = 8;
+  const usableW = viewportW - 48;
+  const fitSize = Math.floor(
+    (usableW - (tileCount + separatorCount - 1) * FLEX_GAP - separatorCount) /
+      tileCount
+  );
+  const baseSize = Math.max(
+    24,
+    Math.min(dockConfig.iconSize || 44, fitSize)
+  );
   const maxSize = dockConfig.magnification
     ? Math.round(baseSize * (dockConfig.magnificationScale || 1.5))
     : baseSize;
@@ -312,7 +342,6 @@ export const DesktopDock = memo(function DesktopDock({
   };
 
   const pinnedIdSet = new Set(pinnedBookmarks.map((b) => b.id));
-  const systemApps = dockConfig.pinnedSystemApps || [];
 
   return (
     <motion.nav
@@ -397,7 +426,7 @@ export const DesktopDock = memo(function DesktopDock({
         {livePinned.length > 0 && (
           <>
             <div className="mb-3.5 h-7 w-px shrink-0 bg-white/16" />
-            {livePinned.slice(0, 12).map((node) => (
+            {livePinned.map((node) => (
               <DockTile
                 key={node.id}
                 mouseX={mouseX}
@@ -496,20 +525,10 @@ export const DesktopDock = memo(function DesktopDock({
         )}
 
         {/* Open / Minimized Desktop Windows Tray (macOS Dock Right Section) */}
-        {openWindows.filter(
-          (w) =>
-            w.kind === "web" ||
-            (w.nativeAppId && !systemApps.includes(w.nativeAppId))
-        ).length > 0 && (
+        {windowTray.length > 0 && (
           <>
             <div className="mb-3.5 h-7 w-px shrink-0 bg-white/16" />
-            {openWindows
-              .filter(
-                (w) =>
-                  w.kind === "web" ||
-                  (w.nativeAppId && !systemApps.includes(w.nativeAppId))
-              )
-              .map((win) => (
+            {windowTray.map((win) => (
                 <div key={win.id} className="group/win relative">
                   <DockTile
                     mouseX={mouseX}

@@ -779,6 +779,70 @@ export async function fetchBrowserHistory(
   );
 }
 
+/**
+ * Omnibox-style history suggestions for the search box.
+ * An empty query returns the most recent history, like Chrome's new tab box.
+ * Dedupes by URL and returns nothing outside the extension environment.
+ */
+export async function fetchHistorySuggestions(
+  query: string,
+  limit = 6
+): Promise<BrowserHistoryItem[]> {
+  const q = query.trim();
+  const c = getChromeApi();
+  if (!c?.history?.search) return [];
+
+  try {
+    const results = await new Promise<
+      Array<{
+        id: string;
+        title?: string;
+        url?: string;
+        lastVisitTime?: number;
+        visitCount?: number;
+      }>
+    >((res) =>
+      c.history.search(
+        { text: q, maxResults: Math.max(12, limit * 3), startTime: 0 },
+        (items: never[]) => res(items || [])
+      )
+    );
+
+    const seen = new Set<string>();
+    const out: BrowserHistoryItem[] = [];
+    for (const r of results) {
+      if (!r.url) continue;
+      if (r.url.startsWith("chrome://") || r.url.startsWith("chrome-extension://")) {
+        continue;
+      }
+      if (seen.has(r.url)) continue;
+      seen.add(r.url);
+      out.push({
+        id: r.id,
+        title: r.title || deriveTitleFromUrl(r.url),
+        url: r.url,
+        lastVisitTime: r.lastVisitTime || Date.now(),
+        visitCount: r.visitCount,
+      });
+      if (out.length >= limit) break;
+    }
+    return out;
+  } catch {
+    return [];
+  }
+}
+
+/** Deletes a single URL from Chrome history (used by the suggestion "remove" button). */
+export function deleteHistoryUrl(url: string): void {
+  if (!isSafeNavigationUrl(url)) return;
+  const c = getChromeApi();
+  try {
+    c?.history?.deleteUrl?.({ url });
+  } catch {
+    // ignore
+  }
+}
+
 export function activateOrRestoreTab(item: RecentTabItem): void {
   const c = getChromeApi();
   if (item.status === "open" && item.tabId && c?.tabs?.update) {

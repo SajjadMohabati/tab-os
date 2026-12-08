@@ -60,7 +60,12 @@
     "devBtn": "Dev",
     "devTooltip": "جعبه ابزار برنامه‌نویس (⌘J)",
     "paletteTooltip": "کامند پالت (⌘K)",
-    "clearAria": "پاک کردن"
+    "clearAria": "پاک کردن",
+    "historyTitle": "تاریخچه مرور",
+    "suggestionsTitle": "پیشنهادهای جستجو",
+    "removeHistory": "حذف از تاریخچه",
+    "suggestNavHint": "↑↓ جابه‌جایی • Enter باز کردن",
+    "openNewTabHint": "⌘/Ctrl+Enter تب جدید"
   },
   "dock": {
     "ariaLabel": "داک وظایف دسکتاپ",

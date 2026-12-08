@@ -48,7 +48,7 @@ interface BookmarkIconProps {
   className?: string;
 }
 
-function getChromeNativeFaviconUrl(url?: string): string | null {
+export function getChromeNativeFaviconUrl(url?: string): string | null {
   if (!url) return null;
   try {
     const ext = (

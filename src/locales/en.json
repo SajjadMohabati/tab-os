@@ -60,7 +60,12 @@
     "devBtn": "Dev",
     "devTooltip": "Developer Workbench (⌘J)",
     "paletteTooltip": "Command Palette (⌘K)",
-    "clearAria": "Clear"
+    "clearAria": "Clear",
+    "historyTitle": "Browsing History",
+    "suggestionsTitle": "Search suggestions",
+    "removeHistory": "Remove from history",
+    "suggestNavHint": "↑↓ Navigate • Enter Open",
+    "openNewTabHint": "⌘/Ctrl+Enter New tab"
   },
   "dock": {
     "ariaLabel": "Desktop Taskbar Dock",
